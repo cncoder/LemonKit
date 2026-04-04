@@ -65,11 +65,63 @@ struct BrowserDef {
     sw_paths: Vec<String>,
 }
 
+/// 发现 Chromium 系浏览器的所有 Profile 目录（Default, Profile 1, Profile 2, ...）
+fn discover_chromium_profiles(user_data_dir: &str) -> Vec<String> {
+    let mut profiles = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(user_data_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            // Chromium profiles: "Default", "Profile 1", "Profile 2", ...
+            if name == "Default" || name.starts_with("Profile ") {
+                if entry.path().is_dir() {
+                    profiles.push(entry.path().to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+    if profiles.is_empty() {
+        // fallback: add Default even if it doesn't exist yet
+        profiles.push(format!("{}/Default", user_data_dir));
+    }
+    profiles
+}
+
+/// 构建 Chromium 系浏览器的多 Profile 路径
+fn chromium_browser(
+    name: &'static str,
+    icon: &'static str,
+    app_path: &'static str,
+    cache_dir: &str,
+    user_data_dir: &str,
+) -> BrowserDef {
+    let profiles = discover_chromium_profiles(user_data_dir);
+    let mut cookie_paths = Vec::new();
+    let mut history_paths = Vec::new();
+    let mut sw_paths = Vec::new();
+
+    for profile in &profiles {
+        cookie_paths.push(format!("{}/Cookies", profile));
+        history_paths.push(format!("{}/History", profile));
+        sw_paths.push(format!("{}/Service Worker", profile));
+    }
+
+    BrowserDef {
+        name,
+        icon,
+        app_path,
+        cache_paths: vec![cache_dir.to_string()],
+        cookie_paths,
+        history_paths,
+        sw_paths,
+    }
+}
+
 pub fn scan_browsers() -> Vec<BrowserProfile> {
     let home = dirs::home_dir().unwrap_or_default();
     let h = home.to_string_lossy().to_string();
 
     let browsers = vec![
+        // Safari — 独立结构，不是 Chromium
         BrowserDef {
             name: "Safari", icon: "safari",
             app_path: "/Applications/Safari.app",
@@ -78,22 +130,14 @@ pub fn scan_browsers() -> Vec<BrowserProfile> {
             history_paths: vec![format!("{}/Library/Safari/History.db", h)],
             sw_paths: vec![],
         },
-        BrowserDef {
-            name: "Chrome", icon: "chrome",
-            app_path: "/Applications/Google Chrome.app",
-            cache_paths: vec![
-                format!("{}/Library/Caches/Google/Chrome", h),
-            ],
-            cookie_paths: vec![
-                format!("{}/Library/Application Support/Google/Chrome/Default/Cookies", h),
-            ],
-            history_paths: vec![
-                format!("{}/Library/Application Support/Google/Chrome/Default/History", h),
-            ],
-            sw_paths: vec![
-                format!("{}/Library/Application Support/Google/Chrome/Default/Service Worker", h),
-            ],
-        },
+        // Chromium 系：自动发现所有 Profile
+        chromium_browser(
+            "Chrome", "chrome",
+            "/Applications/Google Chrome.app",
+            &format!("{}/Library/Caches/Google/Chrome", h),
+            &format!("{}/Library/Application Support/Google/Chrome", h),
+        ),
+        // Firefox — 独立结构
         BrowserDef {
             name: "Firefox", icon: "firefox",
             app_path: "/Applications/Firefox.app",
@@ -102,46 +146,24 @@ pub fn scan_browsers() -> Vec<BrowserProfile> {
             history_paths: vec![],
             sw_paths: vec![],
         },
-        BrowserDef {
-            name: "Arc", icon: "arc",
-            app_path: "/Applications/Arc.app",
-            cache_paths: vec![
-                format!("{}/Library/Caches/company.thebrowser.Browser", h),
-            ],
-            cookie_paths: vec![
-                format!("{}/Library/Application Support/Arc/User Data/Default/Cookies", h),
-            ],
-            history_paths: vec![
-                format!("{}/Library/Application Support/Arc/User Data/Default/History", h),
-            ],
-            sw_paths: vec![
-                format!("{}/Library/Application Support/Arc/User Data/Default/Service Worker", h),
-            ],
-        },
-        BrowserDef {
-            name: "Brave", icon: "brave",
-            app_path: "/Applications/Brave Browser.app",
-            cache_paths: vec![
-                format!("{}/Library/Caches/BraveSoftware/Brave-Browser", h),
-            ],
-            cookie_paths: vec![
-                format!("{}/Library/Application Support/BraveSoftware/Brave-Browser/Default/Cookies", h),
-            ],
-            history_paths: vec![],
-            sw_paths: vec![],
-        },
-        BrowserDef {
-            name: "Edge", icon: "edge",
-            app_path: "/Applications/Microsoft Edge.app",
-            cache_paths: vec![
-                format!("{}/Library/Caches/Microsoft Edge", h),
-            ],
-            cookie_paths: vec![
-                format!("{}/Library/Application Support/Microsoft Edge/Default/Cookies", h),
-            ],
-            history_paths: vec![],
-            sw_paths: vec![],
-        },
+        chromium_browser(
+            "Arc", "arc",
+            "/Applications/Arc.app",
+            &format!("{}/Library/Caches/company.thebrowser.Browser", h),
+            &format!("{}/Library/Application Support/Arc/User Data", h),
+        ),
+        chromium_browser(
+            "Brave", "brave",
+            "/Applications/Brave Browser.app",
+            &format!("{}/Library/Caches/BraveSoftware/Brave-Browser", h),
+            &format!("{}/Library/Application Support/BraveSoftware/Brave-Browser", h),
+        ),
+        chromium_browser(
+            "Edge", "edge",
+            "/Applications/Microsoft Edge.app",
+            &format!("{}/Library/Caches/Microsoft Edge", h),
+            &format!("{}/Library/Application Support/Microsoft Edge", h),
+        ),
     ];
 
     let mut profiles = Vec::new();

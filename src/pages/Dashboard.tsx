@@ -23,12 +23,108 @@ interface SystemInfo {
   cpu_brand: string;
 }
 
+// 解析 Mole 输出为结构化中文摘要
+interface MoleSummary {
+  title: string;
+  items: { label: string; status: "success" | "info" }[];
+  stats: { label: string; value: string }[];
+  isDryRun: boolean;
+}
+
+// 优化项中英对照
+const optimizeSections: Record<string, string> = {
+  "DNS & Spotlight Check": "DNS 与 Spotlight 检查",
+  "Finder Cache Refresh": "Finder 缓存刷新",
+  "App State Cleanup": "应用状态清理",
+  "Broken Config Repair": "损坏配置修复",
+  "Network Cache Refresh": "网络缓存刷新",
+  "Database Optimization": "数据库优化",
+  "LaunchServices Repair": "启动服务修复",
+  "Font Cache Rebuild": "字体缓存重建",
+  "Dock Refresh": "Dock 刷新",
+  "Memory Optimization": "内存优化",
+  "Network Stack Refresh": "网络栈刷新",
+  "Permission Repair": "权限修复",
+  "Bluetooth Refresh": "蓝牙刷新",
+  "Spotlight Optimization": "Spotlight 优化",
+};
+
+function parseMoleOutput(text: string, actionType: string): MoleSummary {
+  const isDryRun = text.includes("DRY RUN") || text.includes("Dry run") || text.includes("dry-run");
+  const items: MoleSummary["items"] = [];
+  const stats: MoleSummary["stats"] = [];
+
+  if (actionType === "optimize") {
+    // 提取优化项标题
+    const sectionRe = /➤\s*(.+)/g;
+    let match;
+    while ((match = sectionRe.exec(text)) !== null) {
+      const eng = match[1].trim();
+      const cn = optimizeSections[eng] || eng;
+      items.push({ label: cn, status: "success" });
+    }
+    // 提取优化数量
+    const countMatch = text.match(/Would apply (\d+) optimizations/);
+    if (countMatch) {
+      stats.push({ label: "可执行优化", value: `${countMatch[1]} 项` });
+    }
+    // 提取系统状态
+    const sysMatch = text.match(/(\d+)\/(\d+)\s*GB\s*RAM.*?(\d+)\/(\d+)\s*GB\s*Disk/);
+    if (sysMatch) {
+      stats.push({ label: "内存", value: `${sysMatch[1]}/${sysMatch[2]} GB` });
+      stats.push({ label: "磁盘", value: `${sysMatch[3]}/${sysMatch[4]} GB` });
+    }
+    return { title: "系统优化扫描结果", items, stats, isDryRun };
+  }
+
+  if (actionType === "purge") {
+    // 提取释放空间和项目数
+    const freeMatch = text.match(/Would free:\s*([\d.]+\w+)\s*\|\s*Items:\s*(\d+)\s*\|\s*Free:\s*(\S+)/);
+    if (freeMatch) {
+      stats.push({ label: "可释放空间", value: freeMatch[1] });
+      stats.push({ label: "项目数量", value: `${freeMatch[2]} 个` });
+      stats.push({ label: "当前可用", value: freeMatch[3] });
+    }
+    // 提取具体项目
+    const lines = text.split("\n");
+    for (const line of lines) {
+      // 匹配类似 "→ path/to/node_modules 1.2GB" 的行
+      const itemMatch = line.match(/→\s+(.+?)\s+([\d.]+\s*[KMGT]?B)/i);
+      if (itemMatch && !line.includes("DRY RUN") && !line.includes("Scanning")) {
+        const path = itemMatch[1].trim().replace(/^\/Users\/[^/]+/, "~");
+        items.push({ label: `${path}  ${itemMatch[2]}`, status: "info" });
+      }
+    }
+    return { title: "项目构建产物扫描", items, stats, isDryRun };
+  }
+
+  if (actionType === "installer") {
+    const freeMatch = text.match(/Would free:\s*([\d.]+\w+)\s*\|\s*Items:\s*(\d+)/);
+    if (freeMatch) {
+      stats.push({ label: "可释放空间", value: freeMatch[1] });
+      stats.push({ label: "安装包数量", value: `${freeMatch[2]} 个` });
+    }
+    const lines = text.split("\n");
+    for (const line of lines) {
+      const itemMatch = line.match(/→\s+(.+?)\s+([\d.]+\s*[KMGT]?B)/i);
+      if (itemMatch && !line.includes("DRY RUN")) {
+        items.push({ label: `${itemMatch[1].trim()}  ${itemMatch[2]}`, status: "info" });
+      }
+    }
+    return { title: "安装包文件扫描", items, stats, isDryRun };
+  }
+
+  // Fallback
+  return { title: "扫描结果", items: [{ label: text.slice(0, 200), status: "info" }], stats: [], isDryRun };
+}
+
 export function Dashboard({ onNavigate }: { onNavigate: (tab: Tab) => void }) {
   const [sysInfo, setSysInfo] = useState<SystemInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [moleInstalled, setMoleInstalled] = useState<boolean | null>(null);
-  const [moleOutput, setMoleOutput] = useState<string | null>(null);
+  const [moleSummary, setMoleSummary] = useState<MoleSummary | null>(null);
   const [moleAction, setMoleAction] = useState<string | null>(null);
+  const [moleActionType, setMoleActionType] = useState<string | null>(null);
 
   useEffect(() => {
     loadData();
@@ -46,14 +142,35 @@ export function Dashboard({ onNavigate }: { onNavigate: (tab: Tab) => void }) {
     setLoading(false);
   }
 
-  async function runMoleCommand(_action: string, scanCmd: string, label: string) {
+  async function runMoleCommand(actionType: string, scanCmd: string, label: string) {
     setMoleAction(label);
-    setMoleOutput(null);
+    setMoleActionType(actionType);
+    setMoleSummary(null);
     try {
       const result = await invoke<string>(scanCmd);
-      setMoleOutput(result);
+      setMoleSummary(parseMoleOutput(result, actionType));
     } catch (e: any) {
-      setMoleOutput(`错误: ${e}`);
+      setMoleSummary({ title: "执行失败", items: [{ label: String(e), status: "info" }], stats: [], isDryRun: false });
+    }
+    setMoleAction(null);
+  }
+
+  async function executeMoleAction() {
+    if (!moleActionType) return;
+    const cmdMap: Record<string, string> = {
+      optimize: "mole_optimize_run",
+      purge: "mole_purge_run",
+      installer: "mole_installer_run",
+    };
+    const cmd = cmdMap[moleActionType];
+    if (!cmd) return;
+    const label = moleActionType === "optimize" ? "系统优化" : moleActionType === "purge" ? "项目清理" : "安装包清理";
+    setMoleAction(`执行${label}`);
+    try {
+      const result = await invoke<string>(cmd);
+      setMoleSummary(parseMoleOutput(result, moleActionType));
+    } catch (e: any) {
+      setMoleSummary({ title: "执行失败", items: [{ label: String(e), status: "info" }], stats: [], isDryRun: false });
     }
     setMoleAction(null);
   }
@@ -195,17 +312,64 @@ export function Dashboard({ onNavigate }: { onNavigate: (tab: Tab) => void }) {
             </button>
           </div>
 
-          {/* Mole action output */}
+          {/* Mole action loading */}
           {moleAction && (
             <div className="mt-3 flex items-center gap-2 text-sm text-gray-500">
               <div className="w-4 h-4 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />
-              正在执行 {moleAction}...
+              正在{moleAction}...
             </div>
           )}
-          {moleOutput && (
-            <pre className="mt-3 text-[11px] text-gray-600 bg-gray-50 rounded-lg p-3 max-h-48 overflow-y-auto whitespace-pre-wrap font-mono">
-              {moleOutput}
-            </pre>
+
+          {/* Mole summary card */}
+          {moleSummary && !moleAction && (
+            <div className="mt-3 bg-gradient-to-br from-gray-50 to-white rounded-xl border border-gray-100 overflow-hidden">
+              {/* Summary header */}
+              <div className="px-4 py-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-gray-700">{moleSummary.title}</span>
+                  {moleSummary.isDryRun && (
+                    <span className="text-[10px] text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-full">预览</span>
+                  )}
+                </div>
+                {moleSummary.isDryRun && (
+                  <button
+                    onClick={executeMoleAction}
+                    className="text-[11px] font-medium text-white bg-gradient-to-r from-purple-400 to-pink-400 px-3 py-1 rounded-full hover:opacity-90 transition-opacity"
+                  >
+                    确认执行
+                  </button>
+                )}
+              </div>
+
+              {/* Stats row */}
+              {moleSummary.stats.length > 0 && (
+                <div className="px-4 pb-3 flex gap-4">
+                  {moleSummary.stats.map((stat, i) => (
+                    <div key={i} className="flex items-baseline gap-1.5">
+                      <span className="text-[11px] text-gray-400">{stat.label}</span>
+                      <span className="text-sm font-bold text-gray-700">{stat.value}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Items list */}
+              {moleSummary.items.length > 0 && (
+                <div className="border-t border-gray-100 max-h-40 overflow-y-auto">
+                  {moleSummary.items.map((item, i) => (
+                    <div
+                      key={i}
+                      className="flex items-center gap-2 px-4 py-1.5 text-[11px] border-b border-gray-50 last:border-b-0"
+                    >
+                      <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        item.status === "success" ? "bg-green-400" : "bg-blue-300"
+                      }`} />
+                      <span className="text-gray-600 truncate">{item.label}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </GlassCard>
       )}
