@@ -3,6 +3,9 @@ mod system_info;
 mod duplicate_finder;
 mod app_uninstaller;
 mod browser_cleaner;
+mod network_monitor;
+mod privacy_guard;
+mod similar_photos;
 
 // Phase 1: 系统清理 + 大文件
 #[tauri::command]
@@ -53,6 +56,24 @@ fn scan_browsers() -> Vec<browser_cleaner::BrowserProfile> {
     browser_cleaner::scan_browsers()
 }
 
+// Phase 3: 网络监控
+#[tauri::command]
+fn get_network_info() -> network_monitor::NetworkInfo {
+    network_monitor::collect()
+}
+
+// Phase 3: 隐私守卫
+#[tauri::command]
+fn get_privacy_status() -> privacy_guard::PrivacyStatus {
+    privacy_guard::check()
+}
+
+// Phase 2: 相似照片
+#[tauri::command]
+async fn scan_similar_photos() -> Result<Vec<similar_photos::PhotoGroup>, String> {
+    Ok(similar_photos::scan_similar_photos().await)
+}
+
 #[tauri::command]
 fn clean_browser_data(paths: Vec<String>) -> u64 {
     browser_cleaner::clean_browser(paths)
@@ -76,6 +97,9 @@ pub fn run() {
             uninstall_app,
             scan_browsers,
             clean_browser_data,
+            get_network_info,
+            get_privacy_status,
+            scan_similar_photos,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

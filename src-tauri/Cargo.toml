@@ -27,4 +27,5 @@ tokio = { version = "1", features = ["process", "io-util"] }
 sysinfo = "0.35"
 dirs = "6"
 regex = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 

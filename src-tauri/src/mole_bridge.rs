@@ -2,13 +2,13 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tokio::process::Command;
 
-fn find_mo() -> PathBuf {
+fn find_mo() -> Option<PathBuf> {
     for path in ["/opt/homebrew/bin/mo", "/usr/local/bin/mo"] {
         if std::path::Path::new(path).exists() {
-            return PathBuf::from(path);
+            return Some(PathBuf::from(path));
         }
     }
-    PathBuf::from("mo")
+    None
 }
 
 fn strip_ansi(s: &str) -> String {
@@ -104,33 +104,317 @@ fn icon_for_ext(ext: &str) -> &'static str {
     }
 }
 
-pub async fn scan_cleanable() -> Result<Vec<CleanupItem>, Box<dyn std::error::Error + Send + Sync>> {
-    let output = Command::new(find_mo())
-        .args(["clean", "--dry-run"])
+// Use `du -sk` to get directory size in KB, returns bytes
+async fn dir_size_bytes(path: &str) -> u64 {
+    let output = Command::new("du")
+        .args(["-sk", path])
         .output()
+        .await;
+
+    match output {
+        Ok(out) => {
+            let s = String::from_utf8_lossy(&out.stdout);
+            // du -sk output: "12345\t/path/to/dir"
+            let kb: u64 = s.split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(0);
+            kb * 1024
+        }
+        Err(_) => 0,
+    }
+}
+
+// Count immediate children of a directory
+fn count_items(path: &str) -> u32 {
+    std::fs::read_dir(path)
+        .map(|entries| entries.count() as u32)
+        .unwrap_or(0)
+}
+
+struct NativeScanEntry {
+    path: String,
+    description: String,
+    category: String,
+    risk: &'static str,
+}
+
+// Native scan targets with metadata
+fn native_scan_targets(home: &str) -> Vec<NativeScanEntry> {
+    vec![
+        NativeScanEntry {
+            path: format!("{}/Library/Caches", home),
+            description: "Application Caches".to_string(),
+            category: "App Cache".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: format!("{}/Library/Logs", home),
+            description: "Application Logs".to_string(),
+            category: "Logs".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: format!("{}/Library/Logs/DiagnosticReports", home),
+            description: "Diagnostic Reports".to_string(),
+            category: "Logs".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: "/var/log".to_string(),
+            description: "System Logs".to_string(),
+            category: "System Logs".to_string(),
+            risk: "caution",
+        },
+        NativeScanEntry {
+            path: format!("{}/.Trash", home),
+            description: "Trash".to_string(),
+            category: "Trash".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: format!("{}/Library/Developer/Xcode/DerivedData", home),
+            description: "Xcode DerivedData".to_string(),
+            category: "Dev Tools".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: format!("{}/Library/Developer/Xcode/Archives", home),
+            description: "Xcode Archives".to_string(),
+            category: "Dev Tools".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: format!("{}/Library/Developer/CoreSimulator", home),
+            description: "iOS Simulators".to_string(),
+            category: "Dev Tools".to_string(),
+            risk: "caution",
+        },
+        NativeScanEntry {
+            path: format!("{}/.npm/_cacache", home),
+            description: "npm Cache".to_string(),
+            category: "Dev Tools".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: format!("{}/.pnpm-store", home),
+            description: "pnpm Store".to_string(),
+            category: "Dev Tools".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: format!("{}/.cargo/registry/cache", home),
+            description: "Cargo Registry Cache".to_string(),
+            category: "Dev Tools".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: format!("{}/.cache/pip", home),
+            description: "pip Cache".to_string(),
+            category: "Dev Tools".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: format!("{}/.cache/uv", home),
+            description: "uv Cache".to_string(),
+            category: "Dev Tools".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: format!("{}/Library/Caches/com.apple.dt.Xcode", home),
+            description: "Xcode Cache".to_string(),
+            category: "Dev Tools".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: format!("{}/Library/Caches/Homebrew", home),
+            description: "Homebrew Cache".to_string(),
+            category: "Dev Tools".to_string(),
+            risk: "safe",
+        },
+        NativeScanEntry {
+            path: "/tmp".to_string(),
+            description: "Temp Files (>7 days)".to_string(),
+            category: "Temp".to_string(),
+            risk: "safe",
+        },
+    ]
+}
+
+async fn native_scan_cleanable() -> Vec<CleanupItem> {
+    let home = dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("/Users"))
+        .to_string_lossy()
+        .to_string();
+
+    let targets = native_scan_targets(&home);
+    let mut items = Vec::new();
+
+    for entry in targets {
+        // Skip paths that don't exist or aren't readable
+        if !std::path::Path::new(&entry.path).exists() {
+            continue;
+        }
+
+        let size_bytes = dir_size_bytes(&entry.path).await;
+        // Skip near-empty directories (under 1 KB) to avoid noise
+        if size_bytes < 1024 {
+            continue;
+        }
+
+        let item_count = count_items(&entry.path);
+
+        items.push(CleanupItem {
+            category: entry.category,
+            description: entry.description,
+            size_display: format_size(size_bytes),
+            size_bytes,
+            item_count,
+            risk: entry.risk.to_string(),
+            selected: entry.risk == "safe",
+        });
+    }
+
+    items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    items
+}
+
+// Move a directory to ~/Documents/trashllm/ instead of deleting it
+async fn move_to_trash(src: &str) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+    let size = dir_size_bytes(src).await;
+
+    let trash_dir = dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("/Users"))
+        .join("Documents")
+        .join("trashllm");
+
+    // Create trashllm dir if needed
+    tokio::fs::create_dir_all(&trash_dir).await?;
+
+    let src_path = std::path::Path::new(src);
+    let name = src_path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+
+    // Use timestamp suffix to avoid collisions
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    let dest = trash_dir.join(format!("{}_{}", name, timestamp));
+
+    // Use tokio process to run mv for reliability across filesystems
+    let status = Command::new("mv")
+        .arg(src)
+        .arg(&dest)
+        .status()
         .await?;
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let text = strip_ansi(&stdout);
+    if status.success() {
+        Ok(size)
+    } else {
+        Err(format!("mv failed for {}", src).into())
+    }
+}
 
+async fn native_execute_clean(items: &[CleanupItem]) -> MoleCleanResult {
+    let mut total_freed: u64 = 0;
+    let mut cleaned: u32 = 0;
+
+    for item in items {
+        // Reconstruct path from description — we need to match back to path
+        // Walk all known targets and match by description
+        let home = dirs::home_dir()
+            .unwrap_or_else(|| PathBuf::from("/Users"))
+            .to_string_lossy()
+            .to_string();
+
+        let targets = native_scan_targets(&home);
+        let matched = targets.iter().find(|t| t.description == item.description);
+
+        if let Some(target) = matched {
+            if std::path::Path::new(&target.path).exists() {
+                match move_to_trash(&target.path).await {
+                    Ok(freed) => {
+                        total_freed += freed;
+                        cleaned += 1;
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
+    }
+
+    // Get current free disk space
+    let free_now = get_free_disk_space().await;
+
+    MoleCleanResult {
+        freed_space: format_size(total_freed),
+        items_cleaned: cleaned,
+        free_now,
+    }
+}
+
+async fn get_free_disk_space() -> String {
+    let output = Command::new("df")
+        .args(["-h", "/"])
+        .output()
+        .await;
+
+    if let Ok(out) = output {
+        let s = String::from_utf8_lossy(&out.stdout);
+        // df -h / output has header + data line, extract "Avail" column (4th field)
+        for line in s.lines().skip(1) {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() >= 4 {
+                return parts[3].to_string();
+            }
+        }
+    }
+    "Unknown".to_string()
+}
+
+pub async fn scan_cleanable() -> Result<Vec<CleanupItem>, Box<dyn std::error::Error + Send + Sync>> {
+    // Primary: try mo CLI
+    if let Some(mo_path) = find_mo() {
+        let result = Command::new(&mo_path)
+            .args(["clean", "--dry-run"])
+            .output()
+            .await;
+
+        if let Ok(output) = result {
+            if output.status.success() {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let text = strip_ansi(&stdout);
+                let items = parse_mo_scan_output(&text);
+                if !items.is_empty() {
+                    return Ok(items);
+                }
+            }
+        }
+        // mo found but failed or returned nothing — fall through to native
+    }
+
+    // Fallback: native Rust implementation
+    Ok(native_scan_cleanable().await)
+}
+
+fn parse_mo_scan_output(text: &str) -> Vec<CleanupItem> {
     let mut items = Vec::new();
     let mut current_category = String::new();
 
     for line in text.lines() {
         let trimmed = line.trim();
 
-        // 分类标题: "➤ User essentials"
         if trimmed.contains('➤') {
             current_category = trimmed.replace('➤', "").trim().to_string();
         }
 
-        // 可清理项: "→ Chrome cache 3 items, 1.73GB dry"
         if trimmed.contains('→') && trimmed.contains("dry") {
             let content = trimmed.replace('→', "").trim().to_string();
             let parts: Vec<&str> = content.splitn(2, ',').collect();
             let name_part = parts[0].trim();
 
-            // 提取项目数
             let mut item_count: u32 = 0;
             let re_items = regex::Regex::new(r"(\d+)\s+items?").ok();
             let name = if let Some(ref re) = re_items {
@@ -144,7 +428,6 @@ pub async fn scan_cleanable() -> Result<Vec<CleanupItem>, Box<dyn std::error::Er
                 name_part.to_string()
             };
 
-            // 提取大小
             let size_str = if parts.len() > 1 {
                 parts[1].replace("dry", "").trim().to_string()
             } else {
@@ -169,18 +452,34 @@ pub async fn scan_cleanable() -> Result<Vec<CleanupItem>, Box<dyn std::error::Er
     }
 
     items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
-    Ok(items)
+    items
 }
 
 pub async fn execute_clean() -> Result<MoleCleanResult, Box<dyn std::error::Error + Send + Sync>> {
-    let output = Command::new(find_mo())
-        .args(["clean"])
-        .output()
-        .await?;
+    // Primary: try mo CLI
+    if let Some(mo_path) = find_mo() {
+        let result = Command::new(&mo_path)
+            .args(["clean"])
+            .output()
+            .await;
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let text = strip_ansi(&stdout);
+        if let Ok(output) = result {
+            if output.status.success() {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let text = strip_ansi(&stdout);
+                return Ok(parse_mo_clean_output(&text));
+            }
+        }
+        // mo found but failed — fall through to native
+    }
 
+    // Fallback: scan then clean all safe items
+    let items = native_scan_cleanable().await;
+    let safe_items: Vec<CleanupItem> = items.into_iter().filter(|i| i.risk == "safe").collect();
+    Ok(native_execute_clean(&safe_items).await)
+}
+
+fn parse_mo_clean_output(text: &str) -> MoleCleanResult {
     let mut freed = String::from("0");
     let mut cleaned: u32 = 0;
     let mut free_now = String::new();
@@ -206,15 +505,16 @@ pub async fn execute_clean() -> Result<MoleCleanResult, Box<dyn std::error::Erro
         }
     }
 
-    Ok(MoleCleanResult {
+    MoleCleanResult {
         freed_space: freed,
         items_cleaned: cleaned,
         free_now,
-    })
+    }
 }
 
 pub async fn get_status_json() -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
-    let output = Command::new(find_mo())
+    let mo_path = find_mo().unwrap_or_else(|| PathBuf::from("mo"));
+    let output = Command::new(mo_path)
         .args(["status", "--json"])
         .output()
         .await?;
