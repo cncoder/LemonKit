@@ -49,13 +49,32 @@ pub fn collect() -> NetworkInfo {
         "None"
     };
 
-    // Local IP via ipconfig
-    let local_ip = Command::new("ipconfig")
-        .args(["getifaddr", "en0"])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
+    // Local IP — try multiple interfaces (en0=WiFi, en1=Ethernet, en2-en5, utun=VPN)
+    let mut local_ip = String::new();
+    for iface in ["en0", "en1", "en2", "en3", "en4", "en5"] {
+        if let Ok(o) = Command::new("ipconfig").args(["getifaddr", iface]).output() {
+            let ip = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if !ip.is_empty() {
+                local_ip = ip;
+                break;
+            }
+        }
+    }
+    // Fallback: parse ifconfig for any non-loopback IPv4
+    if local_ip.is_empty() {
+        if let Ok(o) = Command::new("ifconfig").output() {
+            let text = String::from_utf8_lossy(&o.stdout);
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if trimmed.starts_with("inet ") && !trimmed.contains("127.0.0.1") {
+                    if let Some(ip) = trimmed.split_whitespace().nth(1) {
+                        local_ip = ip.to_string();
+                        break;
+                    }
+                }
+            }
+        }
+    }
 
     NetworkInfo {
         is_connected,

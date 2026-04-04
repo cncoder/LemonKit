@@ -7,6 +7,14 @@ import { GradientButton } from "../components/GradientButton";
 import { formatSize } from "../lib/format";
 import { Cpu, MemoryStick, HardDrive, Monitor, RefreshCw, Activity } from "lucide-react";
 
+interface TopProcess {
+  pid: number;
+  name: string;
+  cpu_percent: number;
+  memory_bytes: number;
+  memory_display: string;
+}
+
 interface SystemInfo {
   cpu_usage: number;
   cpu_count: number;
@@ -20,6 +28,8 @@ interface SystemInfo {
   hostname: string;
   os_version: string;
   cpu_brand: string;
+  top_cpu: TopProcess[];
+  top_memory: TopProcess[];
 }
 
 // Animated number that smoothly transitions to new values
@@ -403,6 +413,72 @@ export function SystemMonitor() {
               ))}
             </div>
           </GlassCard>
+
+          {/* Top Processes */}
+          <div className="grid grid-cols-2 gap-4">
+            {/* Top CPU */}
+            <GlassCard>
+              <div className="flex items-center gap-1.5 text-gray-400 text-[10px] uppercase tracking-wider mb-3">
+                <Cpu size={11} />
+                <span>CPU 占用 Top</span>
+              </div>
+              {sysInfo.top_cpu.length === 0 ? (
+                <div className="text-xs text-gray-400 py-2">暂无高 CPU 进程</div>
+              ) : (
+                <div className="space-y-1.5">
+                  {sysInfo.top_cpu.map((proc, i) => (
+                    <div key={proc.pid} className="flex items-center gap-2">
+                      <span className="text-[10px] text-gray-300 w-3 shrink-0">{i + 1}</span>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[12px] font-medium text-gray-700 truncate">{proc.name}</div>
+                      </div>
+                      <span className={`text-[11px] font-bold shrink-0 ${
+                        proc.cpu_percent > 100 ? "text-red-500" : proc.cpu_percent > 50 ? "text-orange-500" : "text-green-500"
+                      }`}>
+                        {proc.cpu_percent.toFixed(0)}%
+                      </span>
+                      <span className="text-[10px] text-gray-400 w-14 text-right shrink-0">{proc.memory_display}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+
+            {/* Top Memory */}
+            <GlassCard>
+              <div className="flex items-center gap-1.5 text-gray-400 text-[10px] uppercase tracking-wider mb-3">
+                <MemoryStick size={11} />
+                <span>内存占用 Top</span>
+              </div>
+              {sysInfo.top_memory.length === 0 ? (
+                <div className="text-xs text-gray-400 py-2">暂无高内存进程</div>
+              ) : (
+                <div className="space-y-1.5">
+                  {sysInfo.top_memory.map((proc, i) => (
+                    <div key={proc.pid} className="flex items-center gap-2">
+                      <span className="text-[10px] text-gray-300 w-3 shrink-0">{i + 1}</span>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[12px] font-medium text-gray-700 truncate">{proc.name}</div>
+                      </div>
+                      <div className="w-20 h-1.5 bg-gray-100 rounded-full overflow-hidden shrink-0">
+                        <div
+                          className={`h-full rounded-full ${
+                            proc.memory_bytes > 1_073_741_824 ? "bg-red-400" : proc.memory_bytes > 500_000_000 ? "bg-orange-400" : "bg-purple-400"
+                          }`}
+                          style={{ width: `${Math.min(100, (proc.memory_bytes / sysInfo.memory_total) * 100 * 10)}%` }}
+                        />
+                      </div>
+                      <span className={`text-[11px] font-bold w-16 text-right shrink-0 ${
+                        proc.memory_bytes > 1_073_741_824 ? "text-red-500" : proc.memory_bytes > 500_000_000 ? "text-orange-500" : "text-purple-500"
+                      }`}>
+                        {proc.memory_display}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+          </div>
         </>
       )}
     </div>
