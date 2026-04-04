@@ -1,0 +1,256 @@
+import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { GlassCard } from "../components/GlassCard";
+import { GradientButton } from "../components/GradientButton";
+import { StatCard } from "../components/StatCard";
+import { formatSize } from "../lib/format";
+import {
+  Search, Trash2, Folder, FileText, Globe, Hammer, Cloud, Check, AlertTriangle, Sparkles,
+} from "lucide-react";
+
+interface CleanupItem {
+  category: string;
+  description: string;
+  size_display: string;
+  size_bytes: number;
+  item_count: number;
+  risk: string;
+  selected: boolean;
+}
+
+interface CleanResult {
+  freed_space: string;
+  items_cleaned: number;
+  free_now: string;
+}
+
+const categoryIcons: Record<string, { icon: React.ReactNode; colors: string }> = {
+  "User essentials": { icon: <Folder size={16} />, colors: "from-yellow-400 to-orange-400" },
+  "App caches": { icon: <FileText size={16} />, colors: "from-blue-400 to-blue-500" },
+  "Browsers": { icon: <Globe size={16} />, colors: "from-cyan-400 to-blue-400" },
+  "Developer tools": { icon: <Hammer size={16} />, colors: "from-purple-400 to-indigo-400" },
+  "Cloud & Office": { icon: <Cloud size={16} />, colors: "from-sky-400 to-blue-400" },
+  "Applications": { icon: <Folder size={16} />, colors: "from-green-400 to-emerald-400" },
+};
+
+function getCategoryStyle(cat: string) {
+  for (const [key, val] of Object.entries(categoryIcons)) {
+    if (cat.toLowerCase().includes(key.toLowerCase())) return val;
+  }
+  return { icon: <Folder size={16} />, colors: "from-gray-400 to-gray-500" };
+}
+
+export function SystemClean() {
+  const [items, setItems] = useState<CleanupItem[]>([]);
+  const [scanning, setScanning] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  const [cleanResult, setCleanResult] = useState<CleanResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const selectedItems = items.filter((i) => i.selected);
+  const totalSelected = selectedItems.reduce((s, i) => s + i.size_bytes, 0);
+
+  async function scan() {
+    setScanning(true);
+    setError(null);
+    setCleanResult(null);
+    try {
+      const result = await invoke<CleanupItem[]>("scan_cleanable");
+      setItems(result);
+    } catch (e: any) {
+      setError(String(e));
+    }
+    setScanning(false);
+  }
+
+  async function clean() {
+    setCleaning(true);
+    setError(null);
+    try {
+      const result = await invoke<CleanResult>("execute_clean");
+      setCleanResult(result);
+      setItems([]);
+    } catch (e: any) {
+      setError(String(e));
+    }
+    setCleaning(false);
+  }
+
+  function toggleItem(idx: number) {
+    setItems((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, selected: !item.selected } : item)),
+    );
+  }
+
+  function toggleAll(selected: boolean) {
+    setItems((prev) => prev.map((item) => ({ ...item, selected })));
+  }
+
+  return (
+    <div className="p-6 space-y-4">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-bold text-gray-800">系统清理</h1>
+          <p className="text-sm text-gray-400">扫描并清理系统垃圾文件，释放磁盘空间</p>
+        </div>
+        <GradientButton onClick={scan} disabled={scanning}>
+          <div className="flex items-center gap-1.5">
+            <Search size={14} />
+            {scanning ? "扫描中..." : "开始扫描"}
+          </div>
+        </GradientButton>
+      </div>
+
+      {/* Error */}
+      {error && (
+        <div className="flex items-center gap-2 px-4 py-3 bg-orange-50 rounded-xl text-sm">
+          <AlertTriangle size={16} className="text-orange-500" />
+          <span className="text-gray-600">{error}</span>
+        </div>
+      )}
+
+      {/* Clean result */}
+      {cleanResult && (
+        <div className="flex items-center gap-2 px-4 py-3 bg-green-50 rounded-xl text-sm">
+          <Check size={16} className="text-green-500" />
+          <span className="text-gray-700 font-medium">
+            清理完成！释放了 {cleanResult.freed_space}，清理了 {cleanResult.items_cleaned} 项
+          </span>
+        </div>
+      )}
+
+      {/* Stats */}
+      {items.length > 0 && (
+        <div className="flex gap-3">
+          <StatCard
+            title="可清理"
+            value={formatSize(totalSelected)}
+            icon={<Trash2 size={11} />}
+            gradient="from-orange-500 to-red-500"
+          />
+          <StatCard
+            title="已扫描"
+            value={`${items.length}`}
+            subtitle="个类别"
+            icon={<FileText size={11} />}
+            gradient="from-blue-500 to-indigo-500"
+          />
+          <StatCard
+            title="已选择"
+            value={`${selectedItems.length} 项`}
+            icon={<Check size={11} />}
+            gradient="from-purple-500 to-pink-500"
+          />
+        </div>
+      )}
+
+      {/* Scanning indicator */}
+      {scanning && (
+        <GlassCard>
+          <div className="flex items-center gap-3">
+            <div className="w-5 h-5 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />
+            <span className="text-sm text-gray-500">正在扫描系统文件...</span>
+          </div>
+        </GlassCard>
+      )}
+
+      {/* Empty state */}
+      {!scanning && items.length === 0 && !cleanResult && (
+        <GlassCard className="flex flex-col items-center py-8">
+          <Sparkles size={36} className="text-green-400 mb-3" />
+          <p className="text-sm font-medium text-gray-700">系统很干净！</p>
+          <p className="text-xs text-gray-400 mt-1">点击「开始扫描」检查可清理的文件</p>
+        </GlassCard>
+      )}
+
+      {/* Item list */}
+      {items.length > 0 && (
+        <GlassCard className="!p-0 overflow-hidden">
+          {items.map((item, idx) => {
+            const style = getCategoryStyle(item.category);
+            return (
+              <div
+                key={idx}
+                className="flex items-center px-4 py-3 border-b border-black/[0.03] last:border-b-0 hover:bg-black/[0.01] transition-colors"
+              >
+                {/* Category icon */}
+                <div
+                  className={`w-9 h-9 rounded-[10px] bg-gradient-to-br ${style.colors} flex items-center justify-center text-white mr-3 shrink-0`}
+                >
+                  {style.icon}
+                </div>
+
+                {/* Info */}
+                <div className="flex-1 min-w-0">
+                  <div className="text-[13px] font-semibold text-gray-800 truncate">
+                    {item.description}
+                  </div>
+                  <div className="text-[11px] text-gray-400">{item.category}</div>
+                </div>
+
+                {/* Size */}
+                <div className="text-right mr-3 shrink-0">
+                  <div
+                    className={`text-[13px] font-bold ${
+                      item.size_bytes > 1_073_741_824
+                        ? "text-red-500"
+                        : item.size_bytes > 104_857_600
+                          ? "text-orange-500"
+                          : "text-green-500"
+                    }`}
+                  >
+                    {item.size_display}
+                  </div>
+                  {item.item_count > 0 && (
+                    <div className="text-[11px] text-gray-400">{item.item_count} 文件</div>
+                  )}
+                </div>
+
+                {/* Checkbox */}
+                <button
+                  onClick={() => toggleItem(idx)}
+                  className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-colors ${
+                    item.selected
+                      ? "bg-gradient-to-br from-purple-400 to-purple-500"
+                      : "border-2 border-gray-200"
+                  }`}
+                >
+                  {item.selected && <Check size={12} className="text-white" strokeWidth={3} />}
+                </button>
+              </div>
+            );
+          })}
+        </GlassCard>
+      )}
+
+      {/* Action bar */}
+      {items.length > 0 && (
+        <div className="flex items-center justify-end gap-3">
+          <span className="text-xs text-gray-400">已选择 {selectedItems.length} 项</span>
+          <button
+            onClick={() => toggleAll(false)}
+            className="text-xs text-gray-400 hover:text-gray-600"
+          >
+            取消全选
+          </button>
+          <button
+            onClick={() => toggleAll(true)}
+            className="text-xs text-gray-400 hover:text-gray-600"
+          >
+            全选
+          </button>
+          <GradientButton
+            onClick={clean}
+            disabled={cleaning || selectedItems.length === 0}
+          >
+            <div className="flex items-center gap-1.5">
+              <Trash2 size={14} />
+              {cleaning ? "清理中..." : `清理 ${formatSize(totalSelected)}`}
+            </div>
+          </GradientButton>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,106 @@
+import type { Tab } from "../App";
+import clsx from "clsx";
+import {
+  Gauge,
+  Trash2,
+  Maximize2,
+  Copy,
+  Image,
+  Globe,
+  AppWindow,
+  Cpu,
+  Wifi,
+  Eye,
+  Settings,
+} from "lucide-react";
+
+interface TabDef {
+  id: Tab;
+  label: string;
+  icon: React.ReactNode;
+  group: "overview" | "cleanup" | "monitor";
+}
+
+const tabs: TabDef[] = [
+  { id: "dashboard", label: "概览", icon: <Gauge size={16} />, group: "overview" },
+  { id: "systemClean", label: "系统清理", icon: <Trash2 size={16} />, group: "cleanup" },
+  { id: "largeFiles", label: "大文件扫描", icon: <Maximize2 size={16} />, group: "cleanup" },
+  { id: "duplicates", label: "重复文件", icon: <Copy size={16} />, group: "cleanup" },
+  { id: "similarPhotos", label: "相似照片", icon: <Image size={16} />, group: "cleanup" },
+  { id: "browserPrivacy", label: "浏览器隐私", icon: <Globe size={16} />, group: "cleanup" },
+  { id: "appUninstall", label: "应用卸载", icon: <AppWindow size={16} />, group: "cleanup" },
+  { id: "systemMonitor", label: "系统监控", icon: <Cpu size={16} />, group: "monitor" },
+  { id: "network", label: "网络检测", icon: <Wifi size={16} />, group: "monitor" },
+  { id: "privacyGuard", label: "隐私守卫", icon: <Eye size={16} />, group: "monitor" },
+];
+
+const groupLabels: Record<string, string> = {
+  cleanup: "清理",
+  monitor: "监控",
+};
+
+export function Sidebar({
+  activeTab,
+  onTabChange,
+}: {
+  activeTab: Tab;
+  onTabChange: (tab: Tab) => void;
+}) {
+  const groups = ["overview", "cleanup", "monitor"] as const;
+
+  return (
+    <div className="w-[200px] sidebar-bg flex flex-col border-r border-black/5 select-none">
+      {/* Logo */}
+      <div className="flex flex-col items-center py-5 gap-1">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-yellow-400 to-lime-500 flex items-center justify-center text-white text-xl">
+          🍋
+        </div>
+        <span className="text-sm font-bold bg-gradient-to-r from-yellow-500 to-lime-500 bg-clip-text text-transparent">
+          LemonKit
+        </span>
+      </div>
+
+      {/* Nav */}
+      <div className="flex-1 overflow-y-auto px-2 space-y-0.5">
+        {groups.map((group) => {
+          const groupTabs = tabs.filter((t) => t.group === group);
+          if (!groupTabs.length) return null;
+          return (
+            <div key={group}>
+              {groupLabels[group] && (
+                <div className="text-[10px] text-gray-400 uppercase tracking-widest px-3 pt-3 pb-1">
+                  {groupLabels[group]}
+                </div>
+              )}
+              {groupTabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => onTabChange(tab.id)}
+                  className={clsx(
+                    "w-full flex items-center gap-2.5 px-3 py-[7px] rounded-lg text-[13px] transition-all duration-150",
+                    activeTab === tab.id
+                      ? "bg-gradient-to-r from-purple-400/[0.18] to-pink-400/[0.12] text-purple-700 font-semibold"
+                      : "text-gray-500 hover:bg-black/[0.03]",
+                  )}
+                >
+                  <span className={activeTab === tab.id ? "text-purple-600" : "text-gray-400"}>
+                    {tab.icon}
+                  </span>
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Settings */}
+      <div className="px-2 pb-3">
+        <button className="w-full flex items-center gap-2.5 px-3 py-[7px] rounded-lg text-[12px] text-gray-400 hover:bg-black/[0.03]">
+          <Settings size={14} />
+          设置
+        </button>
+      </div>
+    </div>
+  );
+}
