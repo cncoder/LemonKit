@@ -74,6 +74,49 @@ async fn scan_similar_photos() -> Result<Vec<similar_photos::PhotoGroup>, String
     Ok(similar_photos::scan_similar_photos().await)
 }
 
+// Mole 集成: 检测是否安装
+#[tauri::command]
+fn check_mole_installed() -> bool {
+    std::path::Path::new("/opt/homebrew/bin/mo").exists()
+        || std::path::Path::new("/usr/local/bin/mo").exists()
+}
+
+// Mole: mo optimize --dry-run
+#[tauri::command]
+async fn mole_optimize_scan() -> Result<String, String> {
+    mole_bridge::run_mole_command(&["optimize", "--dry-run"]).await.map_err(|e| e.to_string())
+}
+
+// Mole: mo optimize
+#[tauri::command]
+async fn mole_optimize_run() -> Result<String, String> {
+    mole_bridge::run_mole_command(&["optimize"]).await.map_err(|e| e.to_string())
+}
+
+// Mole: mo purge --dry-run
+#[tauri::command]
+async fn mole_purge_scan() -> Result<String, String> {
+    mole_bridge::run_mole_command(&["purge", "--dry-run"]).await.map_err(|e| e.to_string())
+}
+
+// Mole: mo purge
+#[tauri::command]
+async fn mole_purge_run() -> Result<String, String> {
+    mole_bridge::run_mole_command(&["purge"]).await.map_err(|e| e.to_string())
+}
+
+// Mole: mo installer --dry-run
+#[tauri::command]
+async fn mole_installer_scan() -> Result<String, String> {
+    mole_bridge::run_mole_command(&["installer", "--dry-run"]).await.map_err(|e| e.to_string())
+}
+
+// Mole: mo installer
+#[tauri::command]
+async fn mole_installer_run() -> Result<String, String> {
+    mole_bridge::run_mole_command(&["installer"]).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn clean_browser_data(paths: Vec<String>) -> u64 {
     browser_cleaner::clean_browser(paths)
@@ -100,6 +143,13 @@ pub fn run() {
             get_network_info,
             get_privacy_status,
             scan_similar_photos,
+            check_mole_installed,
+            mole_optimize_scan,
+            mole_optimize_run,
+            mole_purge_scan,
+            mole_purge_run,
+            mole_installer_scan,
+            mole_installer_run,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -571,6 +571,17 @@ fn parse_mo_clean_output(text: &str) -> MoleCleanResult {
     }
 }
 
+/// Generic Mole command runner — returns cleaned stdout text
+pub async fn run_mole_command(args: &[&str]) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+    let mo_path = find_mo().ok_or("Mole 未安装，请先运行: brew install mole")?;
+    let output = Command::new(&mo_path)
+        .args(args)
+        .output()
+        .await?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    Ok(strip_ansi(&stdout))
+}
+
 pub async fn get_status_json() -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
     let mo_path = find_mo().unwrap_or_else(|| PathBuf::from("mo"));
     let output = Command::new(mo_path)
