@@ -120,7 +120,7 @@ pub fn scan_browsers() -> Vec<BrowserProfile> {
     let home = dirs::home_dir().unwrap_or_default();
     let h = home.to_string_lossy().to_string();
 
-    let browsers = vec![
+    let mut browsers = vec![
         // Safari — 独立结构，不是 Chromium
         BrowserDef {
             name: "Safari", icon: "safari",
@@ -165,6 +165,28 @@ pub fn scan_browsers() -> Vec<BrowserProfile> {
             &format!("{}/Library/Application Support/Microsoft Edge", h),
         ),
     ];
+
+    // OpenClaw Chrome profile — 直接作为额外浏览器扫描
+    let openclaw_user_data = format!("{}/.openclaw/browser/abel-chrome/user-data", h);
+    if Path::new(&openclaw_user_data).exists() {
+        let profiles = discover_chromium_profiles(&openclaw_user_data);
+        let mut cookie_paths = Vec::new();
+        let mut history_paths = Vec::new();
+        let mut sw_paths = Vec::new();
+        for profile in &profiles {
+            cookie_paths.push(format!("{}/Cookies", profile));
+            history_paths.push(format!("{}/History", profile));
+            sw_paths.push(format!("{}/Service Worker", profile));
+        }
+        browsers.push(BrowserDef {
+            name: "Chrome (OpenClaw)", icon: "chrome",
+            app_path: "/Applications/Google Chrome.app",
+            cache_paths: vec![format!("{}/Default/Cache", openclaw_user_data)],
+            cookie_paths,
+            history_paths,
+            sw_paths,
+        });
+    }
 
     let mut profiles = Vec::new();
 

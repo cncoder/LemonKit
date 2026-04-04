@@ -305,6 +305,7 @@ async fn native_scan_cleanable() -> Vec<CleanupItem> {
     let targets = native_scan_targets(&home);
     let mut items = Vec::new();
 
+    // 扫描固定目标
     for entry in targets {
         if !std::path::Path::new(&entry.path).exists() {
             continue;
@@ -329,6 +330,40 @@ async fn native_scan_cleanable() -> Vec<CleanupItem> {
             path: entry.path,
             files,
         });
+    }
+
+    // 额外：扫描 ~/Library/Caches 下的各 app 缓存（> 10MB 的单独列出）
+    let caches_dir = format!("{}/Library/Caches", home);
+    if let Ok(entries) = std::fs::read_dir(&caches_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() { continue; }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') { continue; }
+            let path_str = path.to_string_lossy().to_string();
+            // 跳过已在固定目标中的
+            if path_str.contains("com.apple.dt.Xcode") || path_str.contains("Homebrew") { continue; }
+            let size = dir_size_bytes(&path_str).await;
+            if size < 10_485_760 { continue; } // < 10MB 跳过
+            let display_name = name
+                .replace("com.apple.", "Apple ")
+                .replace("com.google.", "Google ")
+                .replace("com.microsoft.", "Microsoft ")
+                .replace("com.tencent.", "")
+                .replace("com.", "");
+            let files = list_children(&path_str, &home);
+            items.push(CleanupItem {
+                category: "App Cache".to_string(),
+                description: format!("{} cache", display_name),
+                size_display: format_size(size),
+                size_bytes: size,
+                item_count: count_items(&path_str),
+                risk: "safe".to_string(),
+                selected: true,
+                path: path_str,
+                files,
+            });
+        }
     }
 
     items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
@@ -434,27 +469,8 @@ async fn get_free_disk_space() -> String {
 }
 
 pub async fn scan_cleanable() -> Result<Vec<CleanupItem>, Box<dyn std::error::Error + Send + Sync>> {
-    // Primary: try mo CLI
-    if let Some(mo_path) = find_mo() {
-        let result = Command::new(&mo_path)
-            .args(["clean", "--dry-run"])
-            .output()
-            .await;
-
-        if let Ok(output) = result {
-            if output.status.success() {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                let text = strip_ansi(&stdout);
-                let items = parse_mo_scan_output(&text);
-                if !items.is_empty() {
-                    return Ok(items);
-                }
-            }
-        }
-        // mo found but failed or returned nothing — fall through to native
-    }
-
-    // Fallback: native Rust implementation
+    // 始终用 native scan（有文件详情）
+    // Mole 的输出只有汇总没有具体文件，不利于用户查看
     Ok(native_scan_cleanable().await)
 }
 
