@@ -17,6 +17,16 @@ fn strip_ansi(s: &str) -> String {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct CleanupFile {
+    pub path: String,
+    pub short_path: String,
+    pub name: String,
+    pub size_bytes: u64,
+    pub size_display: String,
+    pub is_dir: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct CleanupItem {
     pub category: String,
     pub description: String,
@@ -25,6 +35,8 @@ pub struct CleanupItem {
     pub item_count: u32,
     pub risk: String,
     pub selected: bool,
+    pub path: String,
+    pub files: Vec<CleanupFile>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -238,6 +250,50 @@ fn native_scan_targets(home: &str) -> Vec<NativeScanEntry> {
     ]
 }
 
+// List top-level children of a directory with sizes (max 50 items)
+fn list_children(dir_path: &str, home_str: &str) -> Vec<CleanupFile> {
+    let mut children = Vec::new();
+    let entries = match std::fs::read_dir(dir_path) {
+        Ok(e) => e,
+        Err(_) => return children,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        // Skip hidden files starting with .
+        if name.starts_with('.') { continue; }
+        let is_dir = path.is_dir();
+        let size = if is_dir {
+            // Use du -sk synchronously for subdirs (fast enough for listing)
+            std::process::Command::new("du")
+                .args(["-sk", &path.to_string_lossy()])
+                .output()
+                .ok()
+                .and_then(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .split_whitespace().next()
+                        .and_then(|v| v.parse::<u64>().ok())
+                })
+                .unwrap_or(0) * 1024
+        } else {
+            std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0)
+        };
+        if size < 1024 { continue; } // skip tiny items
+        let full_path = path.to_string_lossy().to_string();
+        children.push(CleanupFile {
+            short_path: full_path.replace(home_str, "~"),
+            path: full_path,
+            name,
+            size_bytes: size,
+            size_display: format_size(size),
+            is_dir,
+        });
+    }
+    children.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    children.truncate(50);
+    children
+}
+
 async fn native_scan_cleanable() -> Vec<CleanupItem> {
     let home = dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("/Users"))
@@ -248,18 +304,17 @@ async fn native_scan_cleanable() -> Vec<CleanupItem> {
     let mut items = Vec::new();
 
     for entry in targets {
-        // Skip paths that don't exist or aren't readable
         if !std::path::Path::new(&entry.path).exists() {
             continue;
         }
 
         let size_bytes = dir_size_bytes(&entry.path).await;
-        // Skip near-empty directories (under 1 KB) to avoid noise
         if size_bytes < 1024 {
             continue;
         }
 
         let item_count = count_items(&entry.path);
+        let files = list_children(&entry.path, &home);
 
         items.push(CleanupItem {
             category: entry.category,
@@ -269,6 +324,8 @@ async fn native_scan_cleanable() -> Vec<CleanupItem> {
             item_count,
             risk: entry.risk.to_string(),
             selected: entry.risk == "safe",
+            path: entry.path,
+            files,
         });
     }
 
@@ -447,6 +504,8 @@ fn parse_mo_scan_output(text: &str) -> Vec<CleanupItem> {
                 item_count,
                 risk: risk_for_category(&current_category).to_string(),
                 selected: true,
+                path: String::new(),
+                files: vec![],
             });
         }
     }

@@ -6,7 +6,17 @@ import { StatCard } from "../components/StatCard";
 import { formatSize } from "../lib/format";
 import {
   Search, Trash2, Folder, FileText, Globe, Hammer, Cloud, Check, AlertTriangle, Sparkles,
+  ChevronDown, ChevronUp, FolderOpen, File,
 } from "lucide-react";
+
+interface CleanupFile {
+  path: string;
+  short_path: string;
+  name: string;
+  size_bytes: number;
+  size_display: string;
+  is_dir: boolean;
+}
 
 interface CleanupItem {
   category: string;
@@ -16,6 +26,8 @@ interface CleanupItem {
   item_count: number;
   risk: string;
   selected: boolean;
+  path: string;
+  files: CleanupFile[];
 }
 
 interface CleanResult {
@@ -46,6 +58,7 @@ export function SystemClean() {
   const [cleaning, setCleaning] = useState(false);
   const [cleanResult, setCleanResult] = useState<CleanResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
 
   const selectedItems = items.filter((i) => i.selected);
   const totalSelected = selectedItems.reduce((s, i) => s + i.size_bytes, 0);
@@ -166,62 +179,101 @@ export function SystemClean() {
 
       {/* Item list */}
       {items.length > 0 && (
-        <GlassCard className="!p-0 overflow-hidden">
+        <div className="space-y-2">
           {items.map((item, idx) => {
             const style = getCategoryStyle(item.category);
+            const isExpanded = expandedIdx === idx;
+            const hasFiles = item.files && item.files.length > 0;
             return (
-              <div
-                key={idx}
-                className="flex items-center px-4 py-3 border-b border-black/[0.03] last:border-b-0 hover:bg-black/[0.01] transition-colors"
-              >
-                {/* Category icon */}
+              <GlassCard key={idx} className="!p-0 overflow-hidden">
                 <div
-                  className={`w-9 h-9 rounded-[10px] bg-gradient-to-br ${style.colors} flex items-center justify-center text-white mr-3 shrink-0`}
+                  className="flex items-center px-4 py-3 hover:bg-black/[0.01] transition-colors cursor-pointer"
+                  onClick={() => hasFiles && setExpandedIdx(isExpanded ? null : idx)}
                 >
-                  {style.icon}
-                </div>
-
-                {/* Info */}
-                <div className="flex-1 min-w-0">
-                  <div className="text-[13px] font-semibold text-gray-800 truncate">
-                    {item.description}
-                  </div>
-                  <div className="text-[11px] text-gray-400">{item.category}</div>
-                </div>
-
-                {/* Size */}
-                <div className="text-right mr-3 shrink-0">
+                  {/* Category icon */}
                   <div
-                    className={`text-[13px] font-bold ${
-                      item.size_bytes > 1_073_741_824
-                        ? "text-red-500"
-                        : item.size_bytes > 104_857_600
-                          ? "text-orange-500"
-                          : "text-green-500"
+                    className={`w-9 h-9 rounded-[10px] bg-gradient-to-br ${style.colors} flex items-center justify-center text-white mr-3 shrink-0`}
+                  >
+                    {style.icon}
+                  </div>
+
+                  {/* Info */}
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[13px] font-semibold text-gray-800 truncate">
+                      {item.description}
+                    </div>
+                    <div className="text-[11px] text-gray-400">
+                      {item.category}
+                      {item.path && (
+                        <span className="ml-1 text-gray-300">· {item.path.replace(/^\/Users\/[^/]+/, "~")}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Size */}
+                  <div className="text-right mr-3 shrink-0">
+                    <div
+                      className={`text-[13px] font-bold ${
+                        item.size_bytes > 1_073_741_824
+                          ? "text-red-500"
+                          : item.size_bytes > 104_857_600
+                            ? "text-orange-500"
+                            : "text-green-500"
+                      }`}
+                    >
+                      {item.size_display}
+                    </div>
+                    {item.item_count > 0 && (
+                      <div className="text-[11px] text-gray-400">{item.item_count} 项</div>
+                    )}
+                  </div>
+
+                  {/* Expand arrow */}
+                  {hasFiles && (
+                    <div className="mr-2 text-gray-300">
+                      {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                    </div>
+                  )}
+
+                  {/* Checkbox */}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); toggleItem(idx); }}
+                    className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-colors ${
+                      item.selected
+                        ? "bg-gradient-to-br from-purple-400 to-purple-500"
+                        : "border-2 border-gray-200"
                     }`}
                   >
-                    {item.size_display}
-                  </div>
-                  {item.item_count > 0 && (
-                    <div className="text-[11px] text-gray-400">{item.item_count} 文件</div>
-                  )}
+                    {item.selected && <Check size={12} className="text-white" strokeWidth={3} />}
+                  </button>
                 </div>
 
-                {/* Checkbox */}
-                <button
-                  onClick={() => toggleItem(idx)}
-                  className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-colors ${
-                    item.selected
-                      ? "bg-gradient-to-br from-purple-400 to-purple-500"
-                      : "border-2 border-gray-200"
-                  }`}
-                >
-                  {item.selected && <Check size={12} className="text-white" strokeWidth={3} />}
-                </button>
-              </div>
+                {/* Expanded file list */}
+                {isExpanded && hasFiles && (
+                  <div className="border-t border-black/[0.04]">
+                    {item.files.map((file, fIdx) => (
+                      <div
+                        key={fIdx}
+                        className="flex items-center px-4 py-2 pl-16 border-b border-black/[0.02] last:border-b-0 hover:bg-black/[0.01] transition-colors"
+                      >
+                        {file.is_dir ? (
+                          <FolderOpen size={14} className="text-amber-400 mr-2 shrink-0" />
+                        ) : (
+                          <File size={14} className="text-gray-300 mr-2 shrink-0" />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[12px] text-gray-700 truncate">{file.name}</div>
+                          <div className="text-[10px] text-gray-400 truncate">{file.short_path}</div>
+                        </div>
+                        <div className="text-[11px] text-gray-500 shrink-0">{file.size_display}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </GlassCard>
             );
           })}
-        </GlassCard>
+        </div>
       )}
 
       {/* Action bar */}
