@@ -75,6 +75,8 @@ fn parse_size(s: &str) -> u64 {
     s.parse::<u64>().unwrap_or(0)
 }
 
+pub fn format_size_pub(bytes: u64) -> String { format_size(bytes) }
+
 fn format_size(bytes: u64) -> String {
     let units = [
         ("TB", 1_099_511_627_776_u64),

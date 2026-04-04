@@ -74,6 +74,32 @@ async fn scan_similar_photos() -> Result<Vec<similar_photos::PhotoGroup>, String
     Ok(similar_photos::scan_similar_photos().await)
 }
 
+// 通用: 移动文件到 trashllm
+#[tauri::command]
+async fn move_to_trashllm(paths: Vec<String>) -> Result<String, String> {
+    let trash_dir = dirs::home_dir()
+        .unwrap_or_default()
+        .join("Documents/trashllm");
+    std::fs::create_dir_all(&trash_dir).map_err(|e| e.to_string())?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default().as_secs();
+    let mut moved = 0u32;
+    let mut freed = 0u64;
+    for path_str in &paths {
+        let p = std::path::Path::new(path_str);
+        if !p.exists() { continue; }
+        let size = p.metadata().map(|m| m.len()).unwrap_or(0);
+        let name = p.file_name().unwrap_or_default().to_string_lossy();
+        let dest = trash_dir.join(format!("{}_{}", name, ts));
+        if std::fs::rename(p, &dest).is_ok() {
+            moved += 1;
+            freed += size;
+        }
+    }
+    Ok(format!("已移动 {} 个文件，释放 {}", moved, mole_bridge::format_size_pub(freed)))
+}
+
 // Mole 集成: 检测是否安装
 #[tauri::command]
 fn check_mole_installed() -> bool {
@@ -143,6 +169,7 @@ pub fn run() {
             get_network_info,
             get_privacy_status,
             scan_similar_photos,
+            move_to_trashllm,
             check_mole_installed,
             mole_optimize_scan,
             mole_optimize_run,

@@ -70,36 +70,50 @@ fn extract_date_key(name: &str) -> Option<String> {
 }
 
 /// 计算图片的 aHash（Average Hash）— 64 位感知哈希
-/// HEIC 等不支持的格式返回 None，调用方 fallback 到文件大小分组
+/// 对 HEIC/TIFF 使用 macOS sips 命令转 JPEG 再计算
 fn compute_ahash(path: &str) -> Option<u64> {
     let lower = path.to_lowercase();
     let ext = lower.rsplit('.').next().unwrap_or("");
-    // image crate 不支持 HEIC/TIFF，跳过
+
+    // HEIC/TIFF: 用 sips 转成临时 JPEG
     if matches!(ext, "heic" | "tiff" | "tif") {
-        return None;
+        return compute_ahash_via_sips(path);
     }
 
     let img = image::open(path).ok()?;
+    Some(ahash_from_image(&img))
+}
 
-    // 缩放到 8x8 灰度图
+/// 用 macOS 原生 sips 把 HEIC/TIFF 转成临时 JPEG 再算 hash
+fn compute_ahash_via_sips(path: &str) -> Option<u64> {
+    let tmp_path = format!("/tmp/lemonkit_ahash_{}.jpg", std::process::id());
+    let status = std::process::Command::new("sips")
+        .args(["-s", "format", "jpeg", "-s", "formatOptions", "low",
+               "--resampleWidth", "64", path, "--out", &tmp_path])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .ok()?;
+    if !status.success() {
+        return None;
+    }
+    let img = image::open(&tmp_path).ok();
+    let _ = std::fs::remove_file(&tmp_path);
+    img.map(|i| ahash_from_image(&i))
+}
+
+/// 从已加载的 image::DynamicImage 计算 aHash
+fn ahash_from_image(img: &image::DynamicImage) -> u64 {
     let small = img
         .resize_exact(8, 8, image::imageops::FilterType::Lanczos3)
         .to_luma8();
 
     let pixels: Vec<u32> = small.pixels().map(|p| p.0[0] as u32).collect();
-    // 计算均值
-    let mean = pixels.iter().sum::<u32>() / pixels.len() as u32;
+    let mean = pixels.iter().sum::<u32>() / pixels.len().max(1) as u32;
 
-    // 每个像素 > mean → bit=1，否则 bit=0，拼成 64 位整数
-    let hash: u64 = pixels.iter().enumerate().fold(0u64, |acc, (i, &v)| {
-        if v as u32 > mean {
-            acc | (1u64 << i)
-        } else {
-            acc
-        }
-    });
-
-    Some(hash)
+    pixels.iter().enumerate().fold(0u64, |acc, (i, &v)| {
+        if v > mean { acc | (1u64 << i) } else { acc }
+    })
 }
 
 /// 汉明距离 — 两个 hash 中不同 bit 的数量

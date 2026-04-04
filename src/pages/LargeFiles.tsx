@@ -5,7 +5,7 @@ import { GradientButton } from "../components/GradientButton";
 import { StatCard } from "../components/StatCard";
 import { formatSize } from "../lib/format";
 import {
-  Search, HardDrive, FileText, Film, Image, Music, Archive, File, FolderOpen,
+  Search, HardDrive, FileText, Film, Image, Music, Archive, File, FolderOpen, Trash2, Check,
 } from "lucide-react";
 
 interface LargeFile {
@@ -39,8 +39,36 @@ export function LargeFiles() {
   const [scanning, setScanning] = useState(false);
   const [minSize, setMinSize] = useState(100);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [deleting, setDeleting] = useState(false);
+  const [deleteResult, setDeleteResult] = useState<string | null>(null);
 
   const totalSize = files.reduce((s, f) => s + f.size_bytes, 0);
+  const selectedSize = files.filter((_, i) => selected.has(i)).reduce((s, f) => s + f.size_bytes, 0);
+
+  function toggleSelect(idx: number) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx); else next.add(idx);
+      return next;
+    });
+  }
+
+  async function deleteSelected() {
+    const paths = files.filter((_, i) => selected.has(i)).map((f) => f.path);
+    if (paths.length === 0) return;
+    if (!confirm(`确定删除 ${paths.length} 个文件吗？\n\n将移到 trashllm 回收目录（可恢复）。`)) return;
+    setDeleting(true);
+    try {
+      const msg = await invoke<string>("move_to_trashllm", { paths });
+      setDeleteResult(msg);
+      setFiles((prev) => prev.filter((_, i) => !selected.has(i)));
+      setSelected(new Set());
+    } catch (e: any) {
+      setError(String(e));
+    }
+    setDeleting(false);
+  }
 
   async function scan() {
     setScanning(true);
@@ -139,6 +167,14 @@ export function LargeFiles() {
         </GlassCard>
       )}
 
+      {/* Delete result */}
+      {deleteResult && (
+        <div className="flex items-center gap-2 px-4 py-3 bg-green-50 rounded-xl text-sm">
+          <Check size={16} className="text-green-500" />
+          <span className="text-gray-700 font-medium">{deleteResult}</span>
+        </div>
+      )}
+
       {/* File list */}
       {files.length > 0 && (
         <GlassCard className="!p-0 overflow-hidden">
@@ -170,14 +206,43 @@ export function LargeFiles() {
                 onClick={() => {
                   invoke("plugin:opener|reveal_item_in_dir", { path: file.path }).catch(() => {});
                 }}
-                className="text-gray-300 hover:text-gray-500 transition-colors shrink-0"
+                className="text-gray-300 hover:text-gray-500 transition-colors shrink-0 mr-2"
                 title="在 Finder 中显示"
               >
                 <FolderOpen size={14} />
               </button>
+
+              <button
+                onClick={() => toggleSelect(idx)}
+                className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-colors ${
+                  selected.has(idx)
+                    ? "bg-gradient-to-br from-red-400 to-orange-400"
+                    : "border-2 border-gray-200"
+                }`}
+              >
+                {selected.has(idx) && <Check size={12} className="text-white" strokeWidth={3} />}
+              </button>
             </div>
           ))}
         </GlassCard>
+      )}
+
+      {/* Action bar */}
+      {selected.size > 0 && (
+        <div className="flex items-center justify-end gap-3">
+          <span className="text-xs text-gray-400">
+            已选 {selected.size} 个 · {formatSize(selectedSize)}
+          </span>
+          <button onClick={() => setSelected(new Set())} className="text-xs text-gray-400 hover:text-gray-600">
+            取消全选
+          </button>
+          <GradientButton variant="red" onClick={deleteSelected} disabled={deleting}>
+            <div className="flex items-center gap-1.5">
+              <Trash2 size={14} />
+              {deleting ? "删除中..." : `删除 ${formatSize(selectedSize)}`}
+            </div>
+          </GradientButton>
+        </div>
       )}
     </div>
   );
