@@ -39,10 +39,16 @@ fn format_mem(bytes: u64) -> String {
 }
 
 pub fn collect() -> SystemInfo {
+    // sysinfo 的 CPU 百分比是两次 refresh 之间的差值。
+    // 只刷一次的话所有进程 cpu_usage 都是 0（对应截图里"100% CPU 但无高 CPU 进程"的 bug）
+    // 解决：两次刷新，中间 sleep 500ms 让采样窗口有数据
     let mut sys = System::new_all();
     sys.refresh_all();
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    std::thread::sleep(std::time::Duration::from_millis(500));
     sys.refresh_cpu_all();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    sys.refresh_memory();
 
     let cpu_usage = sys.global_cpu_usage();
     let per_core: Vec<f32> = sys.cpus().iter().map(|c| c.cpu_usage()).collect();
@@ -74,7 +80,8 @@ pub fn collect() -> SystemInfo {
         .map(|c| c.brand().to_string())
         .unwrap_or_default();
 
-    // Top processes by CPU
+    // Top processes by CPU — 取排名前 8 就好，不做阈值过滤
+    // （之前用 >0.1% 过滤，sysinfo 采样窗口不足时会把所有进程过滤掉，导致"无高 CPU 进程"）
     let mut procs: Vec<(&sysinfo::Pid, &sysinfo::Process)> = sys.processes().iter().collect();
     procs.sort_by(|a, b| b.1.cpu_usage().partial_cmp(&a.1.cpu_usage()).unwrap_or(std::cmp::Ordering::Equal));
     let top_cpu: Vec<TopProcess> = procs.iter().take(8).map(|(pid, proc)| {
@@ -86,7 +93,7 @@ pub fn collect() -> SystemInfo {
             memory_bytes: mem,
             memory_display: format_mem(mem),
         }
-    }).filter(|p| p.cpu_percent > 0.1).collect();
+    }).collect();
 
     // Top processes by Memory
     procs.sort_by(|a, b| b.1.memory().cmp(&a.1.memory()));

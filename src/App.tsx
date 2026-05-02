@@ -15,6 +15,9 @@ import { DevProjects } from "./pages/DevProjects";
 import { LocalServices } from "./pages/LocalServices";
 import { HealthCheckPage } from "./pages/HealthCheck";
 import { StartupManager } from "./pages/StartupManager";
+import { DockerManager } from "./pages/DockerManager";
+import { MCPManager } from "./pages/MCPManager";
+import { SystemUpdates } from "./pages/SystemUpdates";
 import { useGlobalBackendEvents } from "./lib/globalEvents";
 import "./index.css";
 
@@ -33,7 +36,10 @@ export type Tab =
   | "devProjects"
   | "localServices"
   | "healthCheck"
-  | "startupManager";
+  | "startupManager"
+  | "dockerManager"
+  | "mcpManager"
+  | "systemUpdates";
 
 function App() {
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
@@ -87,6 +93,15 @@ function App() {
         </div>
         <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "startupManager" ? "" : "hidden"}`}>
           <StartupManager />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "dockerManager" ? "" : "hidden"}`}>
+          <DockerManager />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "mcpManager" ? "" : "hidden"}`}>
+          <MCPManager />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "systemUpdates" ? "" : "hidden"}`}>
+          <SystemUpdates />
         </div>
       </div>
     </div>

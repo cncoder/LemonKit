@@ -13,6 +13,12 @@ mod security_scanner;
 mod local_services;
 mod startup_manager;
 mod health_check;
+mod docker_manager;
+mod mcp_manager;
+mod system_updates;
+mod tray;
+mod idle_detector;
+mod background_scanner;
 
 // Phase 1: 系统清理 + 大文件
 #[tauri::command]
@@ -293,11 +299,141 @@ async fn run_health_checks() -> Vec<health_check::HealthCheck> {
     health_check::run_health_checks().await
 }
 
+// === Docker ===
+#[tauri::command]
+async fn scan_docker() -> docker_manager::DockerSummary {
+    docker_manager::scan_docker().await
+}
+
+#[tauri::command]
+async fn docker_prune() -> Result<String, String> {
+    docker_manager::docker_prune().await
+}
+
+#[tauri::command]
+async fn docker_stop_container(id: String) -> Result<String, String> {
+    docker_manager::stop_container(&id).await
+}
+
+#[tauri::command]
+async fn docker_remove_container(id: String) -> Result<String, String> {
+    docker_manager::remove_container(&id).await
+}
+
+#[tauri::command]
+async fn docker_remove_image(id: String) -> Result<String, String> {
+    docker_manager::remove_image(&id).await
+}
+
+// === MCP ===
+#[tauri::command]
+async fn scan_mcp_servers() -> Vec<mcp_manager::MCPServer> {
+    mcp_manager::scan_mcp_servers().await
+}
+
+// === System Updates ===
+#[tauri::command]
+async fn check_system_updates() -> system_updates::UpdateSummary {
+    system_updates::check_updates().await
+}
+
+#[tauri::command]
+async fn run_brew_upgrade() -> Result<String, String> {
+    system_updates::brew_upgrade().await
+}
+
+// === 空闲状态 / 后台扫描 ===
+#[derive(serde::Serialize)]
+struct IdleStatusDto {
+    is_idle: bool,
+    idle_seconds: u64,
+    cpu_percent: f32,
+    rogue_processes: Vec<String>,
+    on_ac_power: bool,
+    reason: String,
+}
+
+#[tauri::command]
+async fn check_idle_status() -> IdleStatusDto {
+    let s = idle_detector::check_idle().await;
+    IdleStatusDto {
+        is_idle: s.is_idle,
+        idle_seconds: s.idle_seconds,
+        cpu_percent: s.cpu_percent,
+        rogue_processes: s.rogue_processes,
+        on_ac_power: s.on_ac_power,
+        reason: s.reason,
+    }
+}
+
+#[tauri::command]
+async fn get_scan_state() -> background_scanner::ScanState {
+    background_scanner::load_state().await
+}
+
+// === 自启状态 ===
+#[tauri::command]
+fn get_autostart_enabled(app: tauri::AppHandle) -> bool {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let auto = app.autolaunch();
+    if enabled {
+        auto.enable().map_err(|e| e.to_string())
+    } else {
+        auto.disable().map_err(|e| e.to_string())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+                let _ = window.unminimize();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![]),
+        ))
+        .setup(|app| {
+            // 初始化 tray
+            if let Err(e) = tray::setup_tray(app) {
+                eprintln!("Failed to setup tray: {}", e);
+            }
+            // 默认启用开机自启（首次运行）
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_autostart::ManagerExt;
+                let autostart = app.autolaunch();
+                if let Ok(false) = autostart.is_enabled() {
+                    let _ = autostart.enable();
+                }
+            }
+            // 启动后台扫描循环
+            background_scanner::spawn_scanner(app.handle().clone());
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // 拦截关闭：隐藏而非退出
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             // Phase 1
             scan_cleanable,
@@ -354,6 +490,20 @@ pub fn run() {
             trash_launch_agent,
             clean_backup_plists,
             run_health_checks,
+            // Docker / MCP / 系统更新
+            scan_docker,
+            docker_prune,
+            docker_stop_container,
+            docker_remove_container,
+            docker_remove_image,
+            scan_mcp_servers,
+            check_system_updates,
+            run_brew_upgrade,
+            // 空闲 / 扫描状态 / 自启
+            check_idle_status,
+            get_scan_state,
+            get_autostart_enabled,
+            set_autostart,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

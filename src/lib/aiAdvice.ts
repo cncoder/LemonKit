@@ -7,7 +7,15 @@ export type AIAction =
   | "keep"
   | "archive"
   | "dedupe"
-  | "safe_uninstall";
+  | "safe_uninstall"
+  | "movable"
+  | "push_first"
+  | "push_and_archive"
+  | "create_remote"
+  | "create_remote_and_archive"
+  | "commit_first"
+  | "commit_and_archive"
+  | "safe_archive";
 
 export interface AIAdvice {
   key: string;
@@ -59,9 +67,21 @@ export function actionLabel(action: AIAction): string {
     case "keep":
       return "建议保留";
     case "archive":
+    case "safe_archive":
       return "建议归档";
     case "dedupe":
       return "建议去重";
+    case "movable":
+      return "建议外挂";
+    case "push_first":
+    case "push_and_archive":
+      return "先推送 GitHub";
+    case "create_remote":
+    case "create_remote_and_archive":
+      return "建议建 GitHub 仓库";
+    case "commit_first":
+    case "commit_and_archive":
+      return "先提交改动";
     default:
       return action;
   }
@@ -84,7 +104,15 @@ export function actionColor(action: AIAction): {
       };
     case "review":
     case "archive":
+    case "safe_archive":
     case "dedupe":
+    case "movable":
+    case "push_first":
+    case "push_and_archive":
+    case "create_remote":
+    case "create_remote_and_archive":
+    case "commit_first":
+    case "commit_and_archive":
       return {
         bg: "bg-amber-50",
         text: "text-amber-700",

@@ -6,6 +6,8 @@
   "permissions": [
     "core:default",
     "opener:default",
-    "shell:default"
+    "shell:default",
+    "autostart:default",
+    "notification:default"
   ]
 }

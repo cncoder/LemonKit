@@ -1,0 +1,194 @@
+import { createContext, useContext, useState, useCallback, useEffect } from "react";
+import { Check, X, AlertTriangle, Info, Sparkles, RefreshCw } from "lucide-react";
+
+export type ToastKind = "info" | "success" | "error" | "progress" | "ai";
+
+export interface Toast {
+  id: string;
+  kind: ToastKind;
+  title: string;
+  message?: string;
+  progress?: number; // 0-100
+  sticky?: boolean;  // 不自动消失（进度条用）
+}
+
+interface ToastContextValue {
+  toasts: Toast[];
+  push: (t: Omit<Toast, "id"> & { id?: string }) => string;
+  update: (id: string, patch: Partial<Omit<Toast, "id">>) => void;
+  dismiss: (id: string) => void;
+}
+
+const ToastContext = createContext<ToastContextValue | null>(null);
+
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  const push = useCallback((t: Omit<Toast, "id"> & { id?: string }) => {
+    const id = t.id ?? `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => {
+      // 若 id 已存在则更新，否则追加
+      const exists = prev.some((x) => x.id === id);
+      if (exists) return prev.map((x) => (x.id === id ? { ...x, ...t, id } : x));
+      return [...prev, { ...t, id }];
+    });
+    if (!t.sticky && t.kind !== "progress") {
+      const life = t.kind === "error" ? 8000 : 4500;
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((x) => x.id !== id));
+      }, life);
+    }
+    return id;
+  }, []);
+
+  const update = useCallback((id: string, patch: Partial<Omit<Toast, "id">>) => {
+    setToasts((prev) => prev.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  }, []);
+
+  const dismiss = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((x) => x.id !== id));
+  }, []);
+
+  return (
+    <ToastContext.Provider value={{ toasts, push, update, dismiss }}>
+      {children}
+      <ToastViewport />
+    </ToastContext.Provider>
+  );
+}
+
+export function useToast() {
+  const ctx = useContext(ToastContext);
+  if (!ctx) throw new Error("useToast must be inside ToastProvider");
+  return ctx;
+}
+
+function ToastViewport() {
+  const { toasts, dismiss } = useToast();
+  return (
+    <div className="fixed bottom-4 right-4 flex flex-col gap-2 z-50 max-w-sm pointer-events-none">
+      {toasts.map((t) => (
+        <div
+          key={t.id}
+          className="pointer-events-auto animate-slide-up"
+          style={{ animation: "slideUp 200ms ease-out" }}
+        >
+          <ToastCard toast={t} onDismiss={() => dismiss(t.id)} />
+        </div>
+      ))}
+      <style>{`
+        @keyframes slideUp {
+          from { opacity: 0; transform: translateY(8px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+      `}</style>
+    </div>
+  );
+}
+
+function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
+  const { kind, title, message, progress } = toast;
+  const styles = kindStyles(kind);
+
+  return (
+    <div className={`flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl shadow-lg border backdrop-blur-md ${styles.container} min-w-[280px]`}>
+      <div className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${styles.iconBg}`}>
+        {icon(kind)}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className={`text-[12.5px] font-semibold ${styles.title}`}>{title}</div>
+        {message && <div className={`text-[11px] mt-0.5 ${styles.msg}`}>{message}</div>}
+        {typeof progress === "number" && (
+          <div className="mt-1.5 h-1 bg-white/40 rounded-full overflow-hidden">
+            <div
+              className={`h-full ${styles.progress} transition-all duration-300`}
+              style={{ width: `${Math.max(0, Math.min(100, progress))}%` }}
+            />
+          </div>
+        )}
+      </div>
+      {kind !== "progress" && (
+        <button
+          onClick={onDismiss}
+          className={`shrink-0 ${styles.close} hover:opacity-80 transition-opacity`}
+          aria-label="关闭"
+        >
+          <X size={12} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function kindStyles(kind: ToastKind) {
+  switch (kind) {
+    case "success":
+      return {
+        container: "bg-green-50/95 border-green-200",
+        iconBg: "bg-green-500 text-white",
+        title: "text-green-900",
+        msg: "text-green-700",
+        progress: "bg-green-500",
+        close: "text-green-400",
+      };
+    case "error":
+      return {
+        container: "bg-red-50/95 border-red-200",
+        iconBg: "bg-red-500 text-white",
+        title: "text-red-900",
+        msg: "text-red-700",
+        progress: "bg-red-500",
+        close: "text-red-400",
+      };
+    case "progress":
+      return {
+        container: "bg-white/95 border-blue-200",
+        iconBg: "bg-blue-500 text-white",
+        title: "text-gray-800",
+        msg: "text-gray-500",
+        progress: "bg-gradient-to-r from-blue-400 to-cyan-400",
+        close: "text-gray-400",
+      };
+    case "ai":
+      return {
+        container: "bg-white/95 border-purple-200",
+        iconBg: "bg-gradient-to-br from-purple-500 to-pink-500 text-white",
+        title: "text-gray-800",
+        msg: "text-purple-700",
+        progress: "bg-gradient-to-r from-purple-400 to-pink-400",
+        close: "text-gray-400",
+      };
+    default:
+      return {
+        container: "bg-white/95 border-gray-200",
+        iconBg: "bg-gray-500 text-white",
+        title: "text-gray-800",
+        msg: "text-gray-500",
+        progress: "bg-gray-400",
+        close: "text-gray-400",
+      };
+  }
+}
+
+function icon(kind: ToastKind) {
+  switch (kind) {
+    case "success": return <Check size={12} strokeWidth={3} />;
+    case "error": return <AlertTriangle size={12} />;
+    case "progress": return <RefreshCw size={12} className="animate-spin" />;
+    case "ai": return <Sparkles size={12} />;
+    default: return <Info size={12} />;
+  }
+}
+
+/** 监听后端任意 event，挂到全局 toast。可选 hook */
+export function useEventToast(eventName: string, handler: (payload: unknown) => void) {
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    import("@tauri-apps/api/event").then(({ listen }) => {
+      listen(eventName, (e) => handler(e.payload)).then((u) => {
+        unlisten = u;
+      });
+    });
+    return () => { unlisten?.(); };
+  }, [eventName, handler]);
+}

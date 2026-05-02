@@ -17,6 +17,9 @@ import {
   Server,
   Power,
   Activity,
+  Container,
+  Blocks,
+  Download,
 } from "lucide-react";
 
 interface TabDef {
@@ -41,6 +44,9 @@ const tabs: TabDef[] = [
   { id: "localServices", label: "本地服务", icon: <Server size={16} />, group: "monitor" },
   { id: "healthCheck", label: "服务健康", icon: <Activity size={16} />, group: "monitor" },
   { id: "startupManager", label: "开机启动", icon: <Power size={16} />, group: "monitor" },
+  { id: "dockerManager", label: "Docker", icon: <Container size={16} />, group: "monitor" },
+  { id: "mcpManager", label: "MCP 服务器", icon: <Blocks size={16} />, group: "monitor" },
+  { id: "systemUpdates", label: "系统更新", icon: <Download size={16} />, group: "monitor" },
   { id: "privacyGuard", label: "隐私守卫", icon: <Eye size={16} />, group: "monitor" },
 ];
 
