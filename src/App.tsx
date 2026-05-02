@@ -18,6 +18,11 @@ import { StartupManager } from "./pages/StartupManager";
 import { DockerManager } from "./pages/DockerManager";
 import { MCPManager } from "./pages/MCPManager";
 import { SystemUpdates } from "./pages/SystemUpdates";
+import { PrivacyAudit } from "./pages/PrivacyAudit";
+import { ProxyInspector } from "./pages/ProxyInspector";
+import { SSHManagerPage } from "./pages/SSHManager";
+import { BedrockUsagePage } from "./pages/BedrockUsage";
+import { CronManager } from "./pages/CronManager";
 import { useGlobalBackendEvents } from "./lib/globalEvents";
 import "./index.css";
 
@@ -39,7 +44,12 @@ export type Tab =
   | "startupManager"
   | "dockerManager"
   | "mcpManager"
-  | "systemUpdates";
+  | "systemUpdates"
+  | "privacyAudit"
+  | "proxyInspector"
+  | "sshManager"
+  | "bedrockUsage"
+  | "cronManager";
 
 function App() {
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
@@ -102,6 +112,21 @@ function App() {
         </div>
         <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "systemUpdates" ? "" : "hidden"}`}>
           <SystemUpdates />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "privacyAudit" ? "" : "hidden"}`}>
+          <PrivacyAudit />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "proxyInspector" ? "" : "hidden"}`}>
+          <ProxyInspector />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "sshManager" ? "" : "hidden"}`}>
+          <SSHManagerPage />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "bedrockUsage" ? "" : "hidden"}`}>
+          <BedrockUsagePage />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "cronManager" ? "" : "hidden"}`}>
+          <CronManager />
         </div>
       </div>
     </div>

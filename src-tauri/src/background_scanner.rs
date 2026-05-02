@@ -66,7 +66,7 @@ pub fn spawn_scanner(app: AppHandle) {
     let state = Arc::new(Mutex::new(ScanState::default()));
     let state_clone = state.clone();
 
-    tokio::spawn(async move {
+    tauri::async_runtime::spawn(async move {
         // 启动时加载持久化状态
         let loaded = load_state().await;
         {

@@ -20,6 +20,10 @@ import {
   Container,
   Blocks,
   Download,
+  Shield,
+  Key,
+  DollarSign,
+  Clock,
 } from "lucide-react";
 
 interface TabDef {
@@ -47,6 +51,11 @@ const tabs: TabDef[] = [
   { id: "dockerManager", label: "Docker", icon: <Container size={16} />, group: "monitor" },
   { id: "mcpManager", label: "MCP 服务器", icon: <Blocks size={16} />, group: "monitor" },
   { id: "systemUpdates", label: "系统更新", icon: <Download size={16} />, group: "monitor" },
+  { id: "privacyAudit", label: "隐私权限", icon: <Shield size={16} />, group: "monitor" },
+  { id: "proxyInspector", label: "代理配置", icon: <Globe size={16} />, group: "monitor" },
+  { id: "sshManager", label: "SSH", icon: <Key size={16} />, group: "monitor" },
+  { id: "cronManager", label: "定时任务", icon: <Clock size={16} />, group: "monitor" },
+  { id: "bedrockUsage", label: "Bedrock 用量", icon: <DollarSign size={16} />, group: "monitor" },
   { id: "privacyGuard", label: "隐私守卫", icon: <Eye size={16} />, group: "monitor" },
 ];
 

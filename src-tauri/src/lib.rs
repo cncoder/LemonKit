@@ -19,6 +19,11 @@ mod system_updates;
 mod tray;
 mod idle_detector;
 mod background_scanner;
+mod privacy_audit;
+mod proxy_inspector;
+mod ssh_manager;
+mod bedrock_usage;
+mod cron_manager;
 
 // Phase 1: 系统清理 + 大文件
 #[tauri::command]
@@ -389,6 +394,36 @@ fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     }
 }
 
+// === 隐私审计 ===
+#[tauri::command]
+async fn audit_privacy() -> privacy_audit::PrivacyAudit {
+    privacy_audit::audit_privacy().await
+}
+
+// === 代理检查 ===
+#[tauri::command]
+async fn inspect_proxy() -> proxy_inspector::ProxyInfo {
+    proxy_inspector::inspect_proxy().await
+}
+
+// === SSH ===
+#[tauri::command]
+async fn scan_ssh() -> ssh_manager::SSHSummary {
+    ssh_manager::scan_ssh().await
+}
+
+// === Bedrock 用量 ===
+#[tauri::command]
+async fn scan_bedrock_usage() -> bedrock_usage::BedrockUsage {
+    bedrock_usage::scan_bedrock_usage().await
+}
+
+// === Cron 任务 ===
+#[tauri::command]
+async fn scan_cron_jobs() -> Vec<cron_manager::CronJob> {
+    cron_manager::scan_cron_jobs().await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -504,6 +539,12 @@ pub fn run() {
             get_scan_state,
             get_autostart_enabled,
             set_autostart,
+            // 隐私 / 代理 / SSH / Bedrock / Cron
+            audit_privacy,
+            inspect_proxy,
+            scan_ssh,
+            scan_bedrock_usage,
+            scan_cron_jobs,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
