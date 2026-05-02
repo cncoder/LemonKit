@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "LemonKit",
         "width": 920,
         "height": 640,
@@ -19,6 +20,19 @@
         "minHeight": 560,
         "decorations": true,
         "resizable": true
+      },
+      {
+        "label": "tray-popover",
+        "url": "index.html#tray",
+        "title": "LemonKit Tray",
+        "width": 340,
+        "height": 500,
+        "decorations": false,
+        "resizable": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "visible": false,
+        "transparent": true
       }
     ],
     "security": {

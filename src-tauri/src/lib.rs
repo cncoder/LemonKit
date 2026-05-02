@@ -24,6 +24,8 @@ mod proxy_inspector;
 mod ssh_manager;
 mod bedrock_usage;
 mod cron_manager;
+mod dev_caches;
+mod git_repos;
 
 // Phase 1: 系统清理 + 大文件
 #[tauri::command]
@@ -384,6 +386,19 @@ fn get_autostart_enabled(app: tauri::AppHandle) -> bool {
 }
 
 #[tauri::command]
+fn show_main_window_cmd(app: tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+        let _ = window.unminimize();
+    }
+    if let Some(p) = app.get_webview_window("tray-popover") {
+        let _ = p.hide();
+    }
+}
+
+#[tauri::command]
 fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;
     let auto = app.autolaunch();
@@ -424,6 +439,23 @@ async fn scan_cron_jobs() -> Vec<cron_manager::CronJob> {
     cron_manager::scan_cron_jobs().await
 }
 
+// === 开发缓存 ===
+#[tauri::command]
+async fn scan_dev_caches() -> Vec<dev_caches::DevCacheDir> {
+    dev_caches::scan_dev_caches().await
+}
+
+#[tauri::command]
+async fn trash_dev_cache(path: String) -> Result<String, String> {
+    dev_caches::trash_cache_dir(&path).await
+}
+
+// === Git 仓库 ===
+#[tauri::command]
+async fn scan_git_repos() -> Vec<git_repos::GitRepo> {
+    git_repos::scan_git_repos().await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -447,6 +479,7 @@ pub fn run() {
             if let Err(e) = tray::setup_tray(app) {
                 eprintln!("Failed to setup tray: {}", e);
             }
+            tray::setup_popover_focus_listener(app.handle());
             // 默认启用开机自启（首次运行）
             #[cfg(desktop)]
             {
@@ -539,12 +572,16 @@ pub fn run() {
             get_scan_state,
             get_autostart_enabled,
             set_autostart,
+            show_main_window_cmd,
             // 隐私 / 代理 / SSH / Bedrock / Cron
             audit_privacy,
             inspect_proxy,
             scan_ssh,
             scan_bedrock_usage,
             scan_cron_jobs,
+            scan_dev_caches,
+            trash_dev_cache,
+            scan_git_repos,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

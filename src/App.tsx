@@ -23,6 +23,8 @@ import { ProxyInspector } from "./pages/ProxyInspector";
 import { SSHManagerPage } from "./pages/SSHManager";
 import { BedrockUsagePage } from "./pages/BedrockUsage";
 import { CronManager } from "./pages/CronManager";
+import { DevCaches } from "./pages/DevCaches";
+import { GitReposPage } from "./pages/GitRepos";
 import { useGlobalBackendEvents } from "./lib/globalEvents";
 import "./index.css";
 
@@ -49,7 +51,9 @@ export type Tab =
   | "proxyInspector"
   | "sshManager"
   | "bedrockUsage"
-  | "cronManager";
+  | "cronManager"
+  | "devCaches"
+  | "gitRepos";
 
 function App() {
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
@@ -127,6 +131,12 @@ function App() {
         </div>
         <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "cronManager" ? "" : "hidden"}`}>
           <CronManager />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "devCaches" ? "" : "hidden"}`}>
+          <DevCaches />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "gitRepos" ? "" : "hidden"}`}>
+          <GitReposPage />
         </div>
       </div>
     </div>
