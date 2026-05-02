@@ -10,6 +10,12 @@ import { AppUninstall } from "./pages/AppUninstall";
 import { SystemMonitor } from "./pages/SystemMonitor";
 import { NetworkView } from "./pages/NetworkView";
 import { PrivacyGuard } from "./pages/PrivacyGuard";
+import { DeepClean } from "./pages/DeepClean";
+import { DevProjects } from "./pages/DevProjects";
+import { LocalServices } from "./pages/LocalServices";
+import { HealthCheckPage } from "./pages/HealthCheck";
+import { StartupManager } from "./pages/StartupManager";
+import { useGlobalBackendEvents } from "./lib/globalEvents";
 import "./index.css";
 
 export type Tab =
@@ -22,10 +28,16 @@ export type Tab =
   | "appUninstall"
   | "systemMonitor"
   | "network"
-  | "privacyGuard";
+  | "privacyGuard"
+  | "deepClean"
+  | "devProjects"
+  | "localServices"
+  | "healthCheck"
+  | "startupManager";
 
 function App() {
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
+  useGlobalBackendEvents();
 
   return (
     <div className="flex h-screen w-screen overflow-hidden">
@@ -60,6 +72,21 @@ function App() {
         </div>
         <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "privacyGuard" ? "" : "hidden"}`}>
           <PrivacyGuard />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "deepClean" ? "" : "hidden"}`}>
+          <DeepClean />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "devProjects" ? "" : "hidden"}`}>
+          <DevProjects />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "localServices" ? "" : "hidden"}`}>
+          <LocalServices />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "healthCheck" ? "" : "hidden"}`}>
+          <HealthCheckPage />
+        </div>
+        <div className={`absolute inset-0 overflow-y-auto content-bg ${activeTab === "startupManager" ? "" : "hidden"}`}>
+          <StartupManager />
         </div>
       </div>
     </div>

@@ -12,13 +12,18 @@ import {
   Wifi,
   Eye,
   Settings,
+  HardDrive,
+  GitBranch,
+  Server,
+  Power,
+  Activity,
 } from "lucide-react";
 
 interface TabDef {
   id: Tab;
   label: string;
   icon: React.ReactNode;
-  group: "overview" | "cleanup" | "monitor";
+  group: "overview" | "cleanup" | "advanced" | "monitor";
 }
 
 const tabs: TabDef[] = [
@@ -29,13 +34,19 @@ const tabs: TabDef[] = [
   { id: "similarPhotos", label: "相似照片", icon: <Image size={16} />, group: "cleanup" },
   { id: "browserPrivacy", label: "浏览器隐私", icon: <Globe size={16} />, group: "cleanup" },
   { id: "appUninstall", label: "应用卸载", icon: <AppWindow size={16} />, group: "cleanup" },
+  { id: "deepClean", label: "深度清理 / 外挂", icon: <HardDrive size={16} />, group: "advanced" },
+  { id: "devProjects", label: "项目备份", icon: <GitBranch size={16} />, group: "advanced" },
   { id: "systemMonitor", label: "系统监控", icon: <Cpu size={16} />, group: "monitor" },
   { id: "network", label: "网络检测", icon: <Wifi size={16} />, group: "monitor" },
+  { id: "localServices", label: "本地服务", icon: <Server size={16} />, group: "monitor" },
+  { id: "healthCheck", label: "服务健康", icon: <Activity size={16} />, group: "monitor" },
+  { id: "startupManager", label: "开机启动", icon: <Power size={16} />, group: "monitor" },
   { id: "privacyGuard", label: "隐私守卫", icon: <Eye size={16} />, group: "monitor" },
 ];
 
 const groupLabels: Record<string, string> = {
   cleanup: "清理",
+  advanced: "高级",
   monitor: "监控",
 };
 
@@ -46,7 +57,7 @@ export function Sidebar({
   activeTab: Tab;
   onTabChange: (tab: Tab) => void;
 }) {
-  const groups = ["overview", "cleanup", "monitor"] as const;
+  const groups = ["overview", "cleanup", "advanced", "monitor"] as const;
 
   return (
     <div className="w-[200px] sidebar-bg flex flex-col border-r border-black/5 select-none">

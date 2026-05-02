@@ -1,0 +1,139 @@
+import { useState, useEffect, useCallback } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { GlassCard } from "../components/GlassCard";
+import { GradientButton } from "../components/GradientButton";
+import { RefreshCw, CheckCircle2, XCircle, AlertCircle, HelpCircle } from "lucide-react";
+
+interface HealthCheck {
+  name: string;
+  endpoint: string;
+  category: string;
+  status: "healthy" | "degraded" | "down" | "unknown";
+  message: string;
+  latency_ms: number | null;
+  http_status: number | null;
+}
+
+const CATEGORY_LABELS: Record<string, string> = {
+  "smart-home": "智能家居",
+  "llm": "大模型 / LLM",
+  "iot": "IoT / 机器人",
+  "infra": "基础设施",
+  "weather": "数据源",
+};
+
+export function HealthCheckPage() {
+  const [checks, setChecks] = useState<HealthCheck[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [lastScan, setLastScan] = useState<Date | null>(null);
+
+  const run = useCallback(async () => {
+    setLoading(true);
+    try {
+      const result = await invoke<HealthCheck[]>("run_health_checks");
+      setChecks(result);
+      setLastScan(new Date());
+    } catch (e) {
+      console.error("health check failed:", e);
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    run();
+  }, [run]);
+
+  const grouped: Record<string, HealthCheck[]> = {};
+  checks.forEach((c) => {
+    if (!grouped[c.category]) grouped[c.category] = [];
+    grouped[c.category].push(c);
+  });
+
+  const healthy = checks.filter((c) => c.status === "healthy").length;
+  const total = checks.length;
+
+  return (
+    <div className="p-6 space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">服务健康</h1>
+          <p className="text-sm text-gray-500">
+            主动探测关键服务的业务端点
+            {lastScan && ` · 最近检查 ${lastScan.toLocaleTimeString()}`}
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="text-sm">
+            <span className="text-emerald-600 font-semibold">{healthy}</span>
+            <span className="text-gray-400"> / {total} 健康</span>
+          </div>
+          <GradientButton onClick={run} disabled={loading}>
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+            {loading ? "检查中..." : "重新检查"}
+          </GradientButton>
+        </div>
+      </div>
+
+      {Object.entries(grouped).map(([category, items]) => (
+        <section key={category}>
+          <h2 className="text-sm font-semibold text-gray-600 mb-2">
+            {CATEGORY_LABELS[category] || category}（{items.length}）
+          </h2>
+          <div className="space-y-2">
+            {items.map((c) => (
+              <CheckCard key={c.name} check={c} />
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function CheckCard({ check }: { check: HealthCheck }) {
+  const Icon =
+    check.status === "healthy" ? CheckCircle2 :
+    check.status === "degraded" ? AlertCircle :
+    check.status === "down" ? XCircle : HelpCircle;
+
+  const color =
+    check.status === "healthy" ? "text-emerald-500" :
+    check.status === "degraded" ? "text-amber-500" :
+    check.status === "down" ? "text-red-500" : "text-gray-400";
+
+  const bgColor =
+    check.status === "healthy" ? "bg-emerald-50" :
+    check.status === "degraded" ? "bg-amber-50" :
+    check.status === "down" ? "bg-red-50" : "bg-gray-50";
+
+  const isHttp = check.endpoint.startsWith("http");
+
+  return (
+    <GlassCard className={bgColor}>
+      <div className="flex items-start gap-3">
+        <Icon size={20} className={`${color} shrink-0 mt-0.5`} />
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold">{check.name}</span>
+            {check.latency_ms !== null && (
+              <span className="text-xs text-gray-500 font-mono">{check.latency_ms}ms</span>
+            )}
+          </div>
+          <div className="text-xs text-gray-600 mt-0.5">{check.message}</div>
+          <div className="text-[11px] text-gray-400 font-mono mt-1 truncate">
+            {check.endpoint}
+          </div>
+        </div>
+        {isHttp && check.status === "healthy" && (
+          <button
+            onClick={() => openUrl(check.endpoint)}
+            className="text-xs px-2 py-1 rounded bg-black/5 hover:bg-black/10 shrink-0"
+          >
+            打开
+          </button>
+        )}
+      </div>
+    </GlassCard>
+  );
+}

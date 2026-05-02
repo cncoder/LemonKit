@@ -7,6 +7,12 @@ mod network_monitor;
 mod privacy_guard;
 mod similar_photos;
 mod ai_advisor;
+mod deep_clean;
+mod dev_projects;
+mod security_scanner;
+mod local_services;
+mod startup_manager;
+mod health_check;
 
 // Phase 1: 系统清理 + 大文件
 #[tauri::command]
@@ -160,6 +166,133 @@ fn clear_ai_cache() -> Result<(), String> {
     ai_advisor::clear_cache()
 }
 
+#[tauri::command(rename_all = "camelCase")]
+async fn get_ai_advice_stream(app: tauri::AppHandle, request_id: String, advice_type: String, items: serde_json::Value) {
+    ai_advisor::get_advice_stream(app, request_id, advice_type, items).await;
+}
+
+// === 深度清理 ===
+#[tauri::command]
+async fn scan_deep_items() -> Vec<deep_clean::DeepItem> {
+    deep_clean::scan_deep().await
+}
+
+#[tauri::command]
+async fn scan_deep_items_stream(app: tauri::AppHandle) {
+    deep_clean::scan_deep_stream(app).await;
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn migrate_to_external_stream(app: tauri::AppHandle, src: String, ext_dir: String) -> Result<String, String> {
+    deep_clean::migrate_to_external_stream(app, &src, &ext_dir).await
+}
+
+#[tauri::command]
+async fn clean_deep_path(path: String) -> Result<String, String> {
+    deep_clean::clean_directory_contents(&path).await
+}
+
+#[tauri::command]
+async fn list_time_machine_snapshots() -> Vec<deep_clean::LocalSnapshot> {
+    deep_clean::list_local_snapshots().await
+}
+
+#[tauri::command]
+async fn delete_all_time_machine_snapshots() -> Result<String, String> {
+    deep_clean::delete_all_local_snapshots().await
+}
+
+// === 外挂迁移 ===
+#[tauri::command]
+fn list_external_volumes() -> Vec<deep_clean::ExtVolume> {
+    deep_clean::list_external_volumes()
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn migrate_to_external(src: String, ext_dir: String) -> Result<String, String> {
+    deep_clean::migrate_to_external(&src, &ext_dir).await
+}
+
+#[tauri::command]
+async fn migrate_from_external(src: String) -> Result<String, String> {
+    deep_clean::migrate_from_external(&src).await
+}
+
+// === 开发项目备份 ===
+#[tauri::command]
+async fn scan_dev_projects() -> Vec<dev_projects::DevProject> {
+    dev_projects::scan_dev_projects().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn clean_project_artifacts(proj_path: String) -> Result<String, String> {
+    dev_projects::clean_project_artifacts(&proj_path).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn push_project_to_github(proj_path: String, visibility: String) -> Result<String, String> {
+    dev_projects::push_to_github(&proj_path, &visibility).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn archive_project(proj_path: String, ext_dir: String, delete_local: bool) -> Result<String, String> {
+    dev_projects::archive_project(&proj_path, &ext_dir, delete_local).await
+}
+
+// === 敏感信息扫描 ===
+#[tauri::command(rename_all = "camelCase")]
+async fn scan_project_sensitivity(proj_path: String) -> security_scanner::SensitivityReport {
+    dev_projects::scan_project_sensitivity(&proj_path).await
+}
+
+#[tauri::command]
+async fn check_security_tools() -> serde_json::Value {
+    security_scanner::check_tools_installed().await
+}
+
+// === 本地服务 ===
+#[tauri::command]
+async fn scan_local_services() -> Result<Vec<local_services::LocalService>, String> {
+    local_services::scan_local_services().await
+}
+
+#[tauri::command]
+async fn kill_local_service(pid: u32) -> Result<String, String> {
+    local_services::kill_process(pid).await
+}
+
+// === 开机启动 ===
+#[tauri::command]
+async fn scan_startup_items() -> Vec<startup_manager::StartupItem> {
+    startup_manager::scan_startup_items().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn enable_launch_agent(plist_path: String) -> Result<String, String> {
+    startup_manager::enable_launch_agent(&plist_path).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn disable_launch_agent(plist_path: String) -> Result<String, String> {
+    startup_manager::disable_launch_agent(&plist_path).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn trash_launch_agent(plist_path: String) -> Result<String, String> {
+    startup_manager::trash_launch_agent(&plist_path).await
+}
+
+#[tauri::command]
+async fn clean_backup_plists() -> Result<Vec<String>, String> {
+    startup_manager::clean_backup_plists().await
+}
+
+// === 服务健康检查 ===
+#[tauri::command]
+async fn run_health_checks() -> Vec<health_check::HealthCheck> {
+    health_check::run_health_checks().await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -191,7 +324,36 @@ pub fn run() {
             mole_installer_run,
             // AI 建议
             get_ai_advice,
+            get_ai_advice_stream,
             clear_ai_cache,
+            // 深度清理
+            scan_deep_items,
+            scan_deep_items_stream,
+            migrate_to_external_stream,
+            clean_deep_path,
+            list_time_machine_snapshots,
+            delete_all_time_machine_snapshots,
+            // 外挂迁移
+            list_external_volumes,
+            migrate_to_external,
+            migrate_from_external,
+            // 开发项目
+            scan_dev_projects,
+            clean_project_artifacts,
+            push_project_to_github,
+            archive_project,
+            // 敏感信息
+            scan_project_sensitivity,
+            check_security_tools,
+            // 本地服务 / 开机启动 / 健康检查
+            scan_local_services,
+            kill_local_service,
+            scan_startup_items,
+            enable_launch_agent,
+            disable_launch_agent,
+            trash_launch_agent,
+            clean_backup_plists,
+            run_health_checks,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
