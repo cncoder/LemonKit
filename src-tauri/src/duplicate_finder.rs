@@ -46,16 +46,31 @@ pub async fn find_duplicates(root: &str, min_size_mb: f64) -> Result<Vec<Duplica
     let sa = smart_agent_path();
     let home = dirs::home_dir().unwrap_or_default().to_string_lossy().to_string();
 
-    let output = Command::new("python3")
+    // 校验扫描根目录存在（支持 ~ 展开）
+    let expanded_root = root.replace('~', &home);
+    if !std::path::Path::new(&expanded_root).exists() {
+        return Err(format!("扫描根目录不存在: {}", root).into());
+    }
+
+    // smart-agent 可选依赖：不存在直接走 native fallback
+    if !sa.exists() {
+        return find_duplicates_native(root, min_size_mb).await;
+    }
+
+    let output = match Command::new("python3")
         .args([
             "-m", "src.filemanager",
-            "dupes", root,
+            "dupes", &expanded_root,
             "--min-size", &format!("{}mb", min_size_mb as u64),
             "--json",
         ])
         .current_dir(&sa)
         .output()
-        .await?;
+        .await
+    {
+        Ok(o) => o,
+        Err(_) => return find_duplicates_native(root, min_size_mb).await,
+    };
 
     let stdout = String::from_utf8_lossy(&output.stdout);
 

@@ -3,6 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
 import { StatCard } from "../components/StatCard";
+import { AIBadge } from "../components/AIBadge";
+import { AIAnalyzeButton } from "../components/AIAnalyzeButton";
+import { AIAdvice, getAIAdvice } from "../lib/aiAdvice";
 import { formatSize } from "../lib/format";
 import {
   Search, Trash2, Folder, FileText, Globe, Hammer, Cloud, Check, AlertTriangle, Sparkles,
@@ -59,6 +62,36 @@ export function SystemClean() {
   const [cleanResult, setCleanResult] = useState<CleanResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const [aiMap, setAiMap] = useState<Map<string, AIAdvice>>(new Map());
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiStats, setAiStats] = useState<{ total: number; fromCache: number; fromAI: number } | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  async function analyzeWithAI() {
+    if (items.length === 0) return;
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const payload = items.map((it, idx) => ({
+        key: `${it.category}:${it.description}:${idx}`,
+        category: it.category,
+        description: it.description,
+        path: it.path,
+        size_bytes: it.size_bytes,
+        item_count: it.item_count,
+        risk: it.risk,
+      }));
+      const resp = await getAIAdvice("system_clean", payload);
+      const map = new Map<string, AIAdvice>();
+      resp.advice.forEach((a) => map.set(a.key, a));
+      setAiMap(map);
+      setAiStats({ total: resp.advice.length, fromCache: resp.from_cache, fromAI: resp.from_ai });
+      if (resp.error) setAiError(resp.error);
+    } catch (e) {
+      setAiError(String(e));
+    }
+    setAiLoading(false);
+  }
 
   const selectedItems = items.filter((i) => i.selected);
   const totalSelected = selectedItems.reduce((s, i) => s + i.size_bytes, 0);
@@ -158,6 +191,22 @@ export function SystemClean() {
         </div>
       )}
 
+      {/* AI bar */}
+      {items.length > 0 && (
+        <GlassCard className="!py-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-[12px] text-gray-500">
+              <span className="font-medium text-gray-700">🤖 AI 智能分析</span>
+              <span className="ml-2 text-gray-400">
+                {aiStats ? `已为 ${aiStats.total} 类给出建议` : "判断哪些清理安全、哪些会影响工作"}
+              </span>
+            </div>
+            <AIAnalyzeButton onClick={analyzeWithAI} loading={aiLoading} hasResults={aiMap.size > 0} stats={aiStats ?? undefined} />
+          </div>
+          {aiError && <div className="mt-2 text-[11px] text-orange-500">{aiError}</div>}
+        </GlassCard>
+      )}
+
       {/* Scanning indicator */}
       {scanning && (
         <GlassCard>
@@ -184,6 +233,7 @@ export function SystemClean() {
             const style = getCategoryStyle(item.category);
             const isExpanded = expandedIdx === idx;
             const hasFiles = item.files && item.files.length > 0;
+            const advice = aiMap.get(`${item.category}:${item.description}:${idx}`);
             return (
               <GlassCard key={idx} className="!p-0 overflow-hidden">
                 <div
@@ -199,14 +249,16 @@ export function SystemClean() {
 
                   {/* Info */}
                   <div className="flex-1 min-w-0">
-                    <div className="text-[13px] font-semibold text-gray-800 truncate">
-                      {item.description}
+                    <div className="text-[13px] font-semibold text-gray-800 flex items-center gap-2 flex-wrap">
+                      <span className="truncate">{item.description}</span>
+                      {advice && <AIBadge action={advice.action} confidence={advice.confidence} reason={advice.reason} compact />}
                     </div>
                     <div className="text-[11px] text-gray-400">
                       {item.category}
                       {item.path && (
                         <span className="ml-1 text-gray-300">· {item.path.replace(/^\/Users\/[^/]+/, "~")}</span>
                       )}
+                      {advice && <span className="ml-2 text-purple-400">· {advice.reason}</span>}
                     </div>
                   </div>
 

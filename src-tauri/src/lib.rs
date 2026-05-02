@@ -6,6 +6,7 @@ mod browser_cleaner;
 mod network_monitor;
 mod privacy_guard;
 mod similar_photos;
+mod ai_advisor;
 
 // Phase 1: 系统清理 + 大文件
 #[tauri::command]
@@ -148,6 +149,17 @@ fn clean_browser_data(paths: Vec<String>) -> u64 {
     browser_cleaner::clean_browser(paths)
 }
 
+// AI 建议：统一入口
+#[tauri::command]
+async fn get_ai_advice(advice_type: String, items: serde_json::Value) -> ai_advisor::AIAdviceResponse {
+    ai_advisor::get_advice(&advice_type, items).await
+}
+
+#[tauri::command]
+fn clear_ai_cache() -> Result<(), String> {
+    ai_advisor::clear_cache()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -177,6 +189,9 @@ pub fn run() {
             mole_purge_run,
             mole_installer_scan,
             mole_installer_run,
+            // AI 建议
+            get_ai_advice,
+            clear_ai_cache,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

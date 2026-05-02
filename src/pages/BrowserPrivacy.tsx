@@ -3,6 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
 import { StatCard } from "../components/StatCard";
+import { AIBadge } from "../components/AIBadge";
+import { AIAnalyzeButton } from "../components/AIAnalyzeButton";
+import { AIAdvice, getAIAdvice } from "../lib/aiAdvice";
 import { formatSize } from "../lib/format";
 import {
   Globe, Shield, Check, AlertTriangle, Trash2, ChevronDown, ChevronUp, Cookie, Clock, Cog,
@@ -48,6 +51,39 @@ export function BrowserPrivacy() {
   const [cleanedBytes, setCleanedBytes] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [aiMap, setAiMap] = useState<Map<string, AIAdvice>>(new Map());
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiStats, setAiStats] = useState<{ total: number; fromCache: number; fromAI: number } | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  async function analyzeWithAI() {
+    if (browsers.length === 0) return;
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const items: Array<Record<string, unknown>> = [];
+      for (const b of browsers) {
+        for (const c of b.categories) {
+          items.push({
+            key: `${b.browser}:${c.category_type}`,
+            browser: b.browser,
+            category: c.category_type,
+            label: c.label,
+            size_bytes: c.size_bytes,
+          });
+        }
+      }
+      const resp = await getAIAdvice("browser_privacy", items);
+      const map = new Map<string, AIAdvice>();
+      resp.advice.forEach((a) => map.set(a.key, a));
+      setAiMap(map);
+      setAiStats({ total: resp.advice.length, fromCache: resp.from_cache, fromAI: resp.from_ai });
+      if (resp.error) setAiError(resp.error);
+    } catch (e) {
+      setAiError(String(e));
+    }
+    setAiLoading(false);
+  }
 
   const totalSize = browsers.reduce((s, b) => s + b.total_size, 0);
   const selectedPaths = browsers.flatMap((b) =>
@@ -163,6 +199,22 @@ export function BrowserPrivacy() {
         </div>
       )}
 
+      {/* AI bar */}
+      {browsers.length > 0 && (
+        <GlassCard className="!py-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-[12px] text-gray-500">
+              <span className="font-medium text-gray-700">🤖 AI 智能分析</span>
+              <span className="ml-2 text-gray-400">
+                {aiStats ? `已为 ${aiStats.total} 项给出建议` : "判断每类数据清理风险"}
+              </span>
+            </div>
+            <AIAnalyzeButton onClick={analyzeWithAI} loading={aiLoading} hasResults={aiMap.size > 0} stats={aiStats ?? undefined} />
+          </div>
+          {aiError && <div className="mt-2 text-[11px] text-orange-500">{aiError}</div>}
+        </GlassCard>
+      )}
+
       {/* Loading */}
       {loading && (
         <GlassCard>
@@ -218,7 +270,9 @@ export function BrowserPrivacy() {
             {/* Expanded categories */}
             {isExpanded && (
               <div className="border-t border-black/[0.03]">
-                {browser.categories.map((cat, cIdx) => (
+                {browser.categories.map((cat, cIdx) => {
+                  const advice = aiMap.get(`${browser.browser}:${cat.category_type}`);
+                  return (
                   <div
                     key={cat.category_type}
                     className="flex items-center px-4 py-2.5 pl-16 border-b border-black/[0.02] last:border-b-0 hover:bg-black/[0.01]"
@@ -227,10 +281,15 @@ export function BrowserPrivacy() {
                       {categoryIcons[cat.category_type] || <Cog size={14} />}
                     </span>
                     <div className="flex-1 min-w-0">
-                      <div className="text-[12px] text-gray-700">{cat.label}</div>
-                      {cat.category_type === "cookies" && (
+                      <div className="text-[12px] text-gray-700 flex items-center gap-2 flex-wrap">
+                        <span>{cat.label}</span>
+                        {advice && <AIBadge action={advice.action} confidence={advice.confidence} reason={advice.reason} compact />}
+                      </div>
+                      {advice ? (
+                        <div className="text-[10px] text-purple-400 truncate">{advice.reason}</div>
+                      ) : cat.category_type === "cookies" ? (
                         <div className="text-[10px] text-orange-400">清理后需重新登录网站</div>
-                      )}
+                      ) : null}
                     </div>
                     <div className="text-[12px] text-gray-500 mr-3">{cat.size_display}</div>
                     <button
@@ -244,7 +303,8 @@ export function BrowserPrivacy() {
                       {cat.selected && <Check size={12} className="text-white" strokeWidth={3} />}
                     </button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </GlassCard>

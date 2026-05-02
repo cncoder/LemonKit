@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
 import { StatCard } from "../components/StatCard";
+import { AIBadge, AIAdviceBox } from "../components/AIBadge";
+import { AIAnalyzeButton } from "../components/AIAnalyzeButton";
 import { formatSize } from "../lib/format";
+import { AIAdvice, getAIAdvice, isSafeAction } from "../lib/aiAdvice";
 import {
-  Search, Copy, AlertTriangle, Trash2, ChevronDown, ChevronUp, FolderOpen, Shield,
+  Search, Copy, AlertTriangle, Trash2, ChevronDown, ChevronUp, FolderOpen, Shield, Check,
 } from "lucide-react";
 
 interface DuplicateFile {
@@ -31,13 +34,58 @@ export function Duplicates() {
   const [expandedHash, setExpandedHash] = useState<string | null>(null);
   const [minSizeMB, setMinSizeMB] = useState(1);
 
+  const [aiMap, setAiMap] = useState<Map<string, AIAdvice>>(new Map());
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiStats, setAiStats] = useState<{ total: number; fromCache: number; fromAI: number } | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const [cleaning, setCleaning] = useState(false);
+  const [cleanResult, setCleanResult] = useState<string | null>(null);
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
+
   const totalWasted = groups.reduce((s, g) => s + g.wasted_bytes, 0);
   const totalGroups = groups.length;
   const totalFiles = groups.reduce((s, g) => s + g.files.length, 0);
 
+  const aiRecommendedPaths = useMemo(() => {
+    const set = new Set<string>();
+    for (const g of groups) {
+      const adv = aiMap.get(g.hash);
+      if (adv && isSafeAction(adv.action) && adv.delete) {
+        adv.delete.forEach((p) => set.add(p));
+      }
+    }
+    return set;
+  }, [groups, aiMap]);
+
+  const aiRecommendedSize = useMemo(() => {
+    let bytes = 0;
+    for (const g of groups) {
+      const adv = aiMap.get(g.hash);
+      if (adv && isSafeAction(adv.action) && adv.delete) {
+        bytes += g.file_size * adv.delete.length;
+      }
+    }
+    return bytes;
+  }, [groups, aiMap]);
+
+  const selectedSize = useMemo(() => {
+    let bytes = 0;
+    for (const g of groups) {
+      for (const f of g.files) {
+        if (selectedPaths.has(f.path)) bytes += g.file_size;
+      }
+    }
+    return bytes;
+  }, [groups, selectedPaths]);
+
   async function scan() {
     setScanning(true);
     setError(null);
+    setAiMap(new Map());
+    setAiStats(null);
+    setSelectedPaths(new Set());
+    setCleanResult(null);
     try {
       const home = "~";
       const result = await invoke<DuplicateGroup[]>("find_duplicates", {
@@ -45,10 +93,74 @@ export function Duplicates() {
         minSizeMb: minSizeMB,
       });
       setGroups(result);
-    } catch (e: any) {
+    } catch (e) {
       setError(String(e));
     }
     setScanning(false);
+  }
+
+  async function analyzeWithAI() {
+    if (groups.length === 0) return;
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const items = groups.map((g) => ({
+        key: g.hash,
+        name: g.files[0]?.name,
+        size_bytes: g.file_size,
+        paths: g.files.map((f) => f.path),
+        copies: g.files.length,
+      }));
+      const resp = await getAIAdvice("duplicates", items);
+      const map = new Map<string, AIAdvice>();
+      resp.advice.forEach((a) => map.set(a.key, a));
+      setAiMap(map);
+      setAiStats({ total: resp.advice.length, fromCache: resp.from_cache, fromAI: resp.from_ai });
+      if (resp.error) setAiError(resp.error);
+    } catch (e) {
+      setAiError(String(e));
+    }
+    setAiLoading(false);
+  }
+
+  function toggleSelectPath(path: string) {
+    setSelectedPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  function selectAIRecommended() {
+    setSelectedPaths(new Set(aiRecommendedPaths));
+  }
+
+  async function cleanSelected() {
+    if (selectedPaths.size === 0) return;
+    if (!confirm(`确定将 ${selectedPaths.size} 个文件移到 trashllm 回收目录？\n\n可从 ~/Documents/trashllm 恢复。`)) return;
+    setCleaning(true);
+    try {
+      const msg = await invoke<string>("move_to_trashllm", { paths: Array.from(selectedPaths) });
+      setCleanResult(msg);
+      // 从 groups 里移除被删的文件
+      setGroups((prev) =>
+        prev
+          .map((g) => ({
+            ...g,
+            files: g.files.filter((f) => !selectedPaths.has(f.path)),
+          }))
+          .map((g) => ({
+            ...g,
+            wasted_bytes: g.file_size * Math.max(0, g.files.length - 1),
+          }))
+          .filter((g) => g.files.length >= 2),
+      );
+      setSelectedPaths(new Set());
+    } catch (e) {
+      setError(String(e));
+    }
+    setCleaning(false);
   }
 
   return (
@@ -88,6 +200,14 @@ export function Duplicates() {
         </div>
       )}
 
+      {/* Clean result */}
+      {cleanResult && (
+        <div className="flex items-center gap-2 px-4 py-3 bg-green-50 rounded-xl text-sm">
+          <Check size={16} className="text-green-500" />
+          <span className="text-gray-700 font-medium">{cleanResult}</span>
+        </div>
+      )}
+
       {/* Stats */}
       {groups.length > 0 && (
         <div className="flex gap-3">
@@ -114,6 +234,41 @@ export function Duplicates() {
         </div>
       )}
 
+      {/* AI Analyze Bar */}
+      {groups.length > 0 && (
+        <GlassCard className="!py-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-[12px] text-gray-500">
+              <span className="font-medium text-gray-700">🤖 AI 智能分析</span>
+              <span className="ml-2 text-gray-400">
+                {aiStats
+                  ? `已为 ${aiStats.total} 组给出建议`
+                  : "判断每组的安全等级（venv / 模型缓存 / 用户数据 等）"}
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              {aiRecommendedPaths.size > 0 && (
+                <button
+                  onClick={selectAIRecommended}
+                  className="text-[11px] text-purple-500 hover:text-purple-700 font-medium"
+                >
+                  选中 AI 推荐（{formatSize(aiRecommendedSize)}）
+                </button>
+              )}
+              <AIAnalyzeButton
+                onClick={analyzeWithAI}
+                loading={aiLoading}
+                hasResults={aiMap.size > 0}
+                stats={aiStats ?? undefined}
+              />
+            </div>
+          </div>
+          {aiError && (
+            <div className="mt-2 text-[11px] text-orange-500">{aiError}</div>
+          )}
+        </GlassCard>
+      )}
+
       {/* Scanning */}
       {scanning && (
         <GlassCard>
@@ -124,7 +279,7 @@ export function Duplicates() {
         </GlassCard>
       )}
 
-      {/* Empty state */}
+      {/* Empty */}
       {!scanning && groups.length === 0 && (
         <GlassCard className="flex flex-col items-center py-8">
           <Copy size={36} className="text-green-400 mb-3" />
@@ -136,6 +291,9 @@ export function Duplicates() {
       {/* Groups list */}
       {groups.map((group) => {
         const isExpanded = expandedHash === group.hash;
+        const advice = aiMap.get(group.hash);
+        const aiDeleteSet = new Set(advice?.delete ?? []);
+        const aiKeep = advice?.keep;
         return (
           <GlassCard key={group.hash} className="!p-0 overflow-hidden">
             {/* Group header */}
@@ -147,11 +305,10 @@ export function Duplicates() {
                 <Copy size={16} />
               </div>
               <div className="flex-1 min-w-0 text-left">
-                <div className="text-[13px] font-semibold text-gray-800">
-                  {group.files[0]?.name}
-                  <span className="ml-2 text-[11px] text-gray-400 font-normal">
-                    {group.files.length} 个副本
-                  </span>
+                <div className="text-[13px] font-semibold text-gray-800 flex items-center gap-2 flex-wrap">
+                  <span>{group.files[0]?.name}</span>
+                  <span className="text-[11px] text-gray-400 font-normal">{group.files.length} 个副本</span>
+                  {advice && <AIBadge action={advice.action} confidence={advice.confidence} reason={advice.reason} />}
                 </div>
                 <div className="text-[11px] text-gray-400">
                   每个 {group.size_display} · 浪费 {group.wasted_display}
@@ -170,39 +327,97 @@ export function Duplicates() {
             {/* Expanded file list */}
             {isExpanded && (
               <div className="border-t border-black/[0.03]">
-                {group.files.map((file, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center px-4 py-2.5 pl-16 border-b border-black/[0.02] last:border-b-0 hover:bg-black/[0.01]"
-                  >
-                    {file.is_keep ? (
-                      <Shield size={14} className="text-green-500 mr-2 shrink-0" />
-                    ) : (
-                      <Trash2 size={14} className="text-gray-300 mr-2 shrink-0" />
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[12px] text-gray-700 truncate">{file.name}</div>
-                      <div className="text-[11px] text-gray-400 truncate">{file.short_path}</div>
-                    </div>
-                    {file.is_keep && (
-                      <span className="text-[10px] text-green-600 bg-green-50 px-2 py-0.5 rounded-full font-medium">
-                        保留
-                      </span>
-                    )}
-                    <button
-                      onClick={() => invoke("plugin:opener|open_path", { path: file.path.replace(/\/[^/]+$/, "") })}
-                      className="ml-2 p-1 text-gray-400 hover:text-gray-600"
-                      title="在 Finder 中显示"
-                    >
-                      <FolderOpen size={14} />
-                    </button>
+                {advice && (
+                  <div className="px-4 pt-3 pb-1">
+                    <AIAdviceBox reason={advice.reason} />
                   </div>
-                ))}
+                )}
+                {group.files.map((file, idx) => {
+                  const aiSaysDelete = aiDeleteSet.has(file.path);
+                  const aiSaysKeep = aiKeep === file.path;
+                  const isKeep = file.is_keep;
+                  const isSelected = selectedPaths.has(file.path);
+                  return (
+                    <div
+                      key={idx}
+                      className="flex items-center px-4 py-2.5 pl-16 border-b border-black/[0.02] last:border-b-0 hover:bg-black/[0.01]"
+                    >
+                      {isKeep ? (
+                        <Shield size={14} className="text-green-500 mr-2 shrink-0" />
+                      ) : (
+                        <Trash2 size={14} className="text-gray-300 mr-2 shrink-0" />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[12px] text-gray-700 truncate">{file.name}</div>
+                        <div className="text-[11px] text-gray-400 truncate">{file.short_path}</div>
+                      </div>
+                      {aiSaysKeep && (
+                        <span className="text-[10px] text-red-600 bg-red-50 px-2 py-0.5 rounded-full font-medium mr-1">
+                          AI: 保留
+                        </span>
+                      )}
+                      {aiSaysDelete && (
+                        <span className="text-[10px] text-green-600 bg-green-50 px-2 py-0.5 rounded-full font-medium mr-1">
+                          AI: 可删
+                        </span>
+                      )}
+                      {isKeep && !advice && (
+                        <span className="text-[10px] text-green-600 bg-green-50 px-2 py-0.5 rounded-full font-medium mr-1">
+                          保留
+                        </span>
+                      )}
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          invoke("plugin:opener|open_path", {
+                            path: file.path.replace(/\/[^/]+$/, ""),
+                          });
+                        }}
+                        className="mr-2 p-1 text-gray-400 hover:text-gray-600"
+                        title="在 Finder 中显示"
+                      >
+                        <FolderOpen size={14} />
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSelectPath(file.path);
+                        }}
+                        className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-colors ${
+                          isSelected
+                            ? "bg-gradient-to-br from-red-400 to-orange-400"
+                            : "border-2 border-gray-200"
+                        }`}
+                        title={isSelected ? "取消选中" : "标记删除"}
+                      >
+                        {isSelected && <Check size={12} className="text-white" strokeWidth={3} />}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </GlassCard>
         );
       })}
+
+      {/* Action bar */}
+      {selectedPaths.size > 0 && (
+        <div className="sticky bottom-4 flex items-center justify-end gap-3 bg-white/80 backdrop-blur-md border border-gray-200 rounded-2xl px-4 py-3 shadow-lg">
+          <span className="text-xs text-gray-500">
+            已选 {selectedPaths.size} 个 · 释放 {formatSize(selectedSize)}
+          </span>
+          <button onClick={() => setSelectedPaths(new Set())} className="text-xs text-gray-400 hover:text-gray-600">
+            取消全选
+          </button>
+          <GradientButton variant="red" onClick={cleanSelected} disabled={cleaning}>
+            <div className="flex items-center gap-1.5">
+              <Trash2 size={14} />
+              {cleaning ? "清理中..." : `清理 ${formatSize(selectedSize)}`}
+            </div>
+          </GradientButton>
+        </div>
+      )}
     </div>
   );
 }

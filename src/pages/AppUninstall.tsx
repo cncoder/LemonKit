@@ -3,6 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
 import { StatCard } from "../components/StatCard";
+import { AIBadge, AIAdviceBox } from "../components/AIBadge";
+import { AIAnalyzeButton } from "../components/AIAnalyzeButton";
+import { AIAdvice, getAIAdvice } from "../lib/aiAdvice";
 import { formatSize } from "../lib/format";
 import {
   Search, Package, Check, AlertTriangle, Trash2, ChevronDown, ChevronUp, FolderOpen,
@@ -36,6 +39,35 @@ export function AppUninstall() {
   const [result, setResult] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [aiMap, setAiMap] = useState<Map<string, AIAdvice>>(new Map());
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiStats, setAiStats] = useState<{ total: number; fromCache: number; fromAI: number } | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  async function analyzeWithAI() {
+    if (apps.length === 0) return;
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const items = apps.map((a) => ({
+        key: a.bundle_id,
+        name: a.name,
+        bundle_id: a.bundle_id,
+        app_size: a.app_size,
+        remnant_size: a.remnant_size,
+        remnant_count: a.remnants.length,
+      }));
+      const resp = await getAIAdvice("app_uninstall", items);
+      const map = new Map<string, AIAdvice>();
+      resp.advice.forEach((a) => map.set(a.key, a));
+      setAiMap(map);
+      setAiStats({ total: resp.advice.length, fromCache: resp.from_cache, fromAI: resp.from_ai });
+      if (resp.error) setAiError(resp.error);
+    } catch (e) {
+      setAiError(String(e));
+    }
+    setAiLoading(false);
+  }
 
   const filteredApps = apps.filter(
     (a) =>
@@ -137,6 +169,22 @@ export function AppUninstall() {
         </div>
       )}
 
+      {/* AI bar */}
+      {apps.length > 0 && (
+        <GlassCard className="!py-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-[12px] text-gray-500">
+              <span className="font-medium text-gray-700">🤖 AI 智能分析</span>
+              <span className="ml-2 text-gray-400">
+                {aiStats ? `已为 ${aiStats.total} 个应用给出建议` : "判断哪些应用适合卸载"}
+              </span>
+            </div>
+            <AIAnalyzeButton onClick={analyzeWithAI} loading={aiLoading} hasResults={aiMap.size > 0} stats={aiStats ?? undefined} />
+          </div>
+          {aiError && <div className="mt-2 text-[11px] text-orange-500">{aiError}</div>}
+        </GlassCard>
+      )}
+
       {/* Search */}
       {apps.length > 0 && (
         <div className="relative">
@@ -173,6 +221,7 @@ export function AppUninstall() {
       {filteredApps.map((app) => {
         const isExpanded = expanded === app.bundle_id;
         const hasRemnants = app.remnants.length > 0;
+        const advice = aiMap.get(app.bundle_id);
         return (
           <GlassCard key={app.bundle_id} className="!p-0 overflow-hidden">
             {/* App header */}
@@ -184,7 +233,10 @@ export function AppUninstall() {
                 <Package size={16} />
               </div>
               <div className="flex-1 min-w-0 text-left">
-                <div className="text-[13px] font-semibold text-gray-800">{app.name}</div>
+                <div className="text-[13px] font-semibold text-gray-800 flex items-center gap-2 flex-wrap">
+                  <span>{app.name}</span>
+                  {advice && <AIBadge action={advice.action} confidence={advice.confidence} reason={advice.reason} />}
+                </div>
                 <div className="text-[11px] text-gray-400">{app.bundle_id}</div>
               </div>
               <div className="text-right mr-3 shrink-0">
@@ -207,6 +259,11 @@ export function AppUninstall() {
             {/* Expanded details */}
             {isExpanded && (
               <div className="border-t border-black/[0.03]">
+                {advice && (
+                  <div className="px-4 pt-3 pb-1">
+                    <AIAdviceBox reason={advice.reason} />
+                  </div>
+                )}
                 {/* App itself */}
                 <div className="flex items-center px-4 py-2.5 pl-16 border-b border-black/[0.02] hover:bg-black/[0.01]">
                   <Package size={14} className="text-gray-400 mr-2" />
