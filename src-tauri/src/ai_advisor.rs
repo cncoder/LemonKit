@@ -4,7 +4,7 @@
 //   前端 invoke get_ai_advice(advice_type, items_json)
 //     → 本模块拼 prompt → aws bedrock-runtime converse → 解析 JSON → 写缓存 → 返回
 //
-// 依赖：AWS CLI + us-west-2 Bedrock access（Abel 现有配置）
+// 依赖：AWS CLI + Bedrock access（需本地 `aws configure` 并开通 Claude 模型）
 // 缓存：~/.lemonkit/ai_cache.json，按 (advice_type + item_key) 去重
 
 use serde::{Deserialize, Serialize};

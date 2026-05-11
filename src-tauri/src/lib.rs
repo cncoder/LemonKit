@@ -106,13 +106,25 @@ async fn move_to_trashllm(paths: Vec<String>) -> Result<String, String> {
         .unwrap_or_default().as_secs();
     let mut moved = 0u32;
     let mut freed = 0u64;
+    // 路径边界保护：只允许操作 $HOME / /Applications / tmp / cache 下的路径
+    let home = dirs::home_dir().unwrap_or_default();
+    let allowed_roots: Vec<std::path::PathBuf> = vec![
+        home.clone(),
+        std::env::temp_dir(),
+        std::path::PathBuf::from("/Applications"),
+        std::path::PathBuf::from("/Library/Caches"),
+        std::path::PathBuf::from("/private/var/folders"),
+    ];
     for path_str in &paths {
         let p = std::path::Path::new(path_str);
         if !p.exists() { continue; }
-        let size = p.metadata().map(|m| m.len()).unwrap_or(0);
-        let name = p.file_name().unwrap_or_default().to_string_lossy();
+        let canon = match p.canonicalize() { Ok(c) => c, Err(_) => continue };
+        if !allowed_roots.iter().any(|r| canon.starts_with(r)) { continue; }
+        if canon.starts_with(&trash_dir) { continue; }
+        let size = canon.metadata().map(|m| m.len()).unwrap_or(0);
+        let name = canon.file_name().unwrap_or_default().to_string_lossy();
         let dest = trash_dir.join(format!("{}_{}", name, ts));
-        if std::fs::rename(p, &dest).is_ok() {
+        if std::fs::rename(&canon, &dest).is_ok() {
             moved += 1;
             freed += size;
         }
