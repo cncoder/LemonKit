@@ -151,19 +151,30 @@ async fn get_cost_by_model(aws: &str, start: &str, end: &str) -> Result<Vec<Mode
     Ok(out)
 }
 
-/// R411: 把 AWS UsageType 后缀映射成 token 类型 (cache-read / cache-write / output / input / 其他)
+/// R411 / R412: 把 AWS UsageType 后缀映射成 token 类型
+/// R412 改进 (Lena 反对采纳):
+///   1. cache-write-1h → cache-write-extended (别硬编码供应商定价 ttl 到 enum 名)
+///   2. 解析失败时返回 "other:<原始 key 后缀>" 透传原始信息 (不再丢)
 /// 例:
 ///   USW2-anthropic.claude-opus-4-7-mantle-cache-read-tokens-standard → "cache-read"
 ///   USW2-Claude4.6Opus-cache-write-input-token-count → "cache-write"
 ///   USW2-Claude4.6Opus-output-tokens → "output"
+///   USW2-Claude4.6Opus-cache-write-1h-input-token-count → "cache-write-extended"
+///   USW2-CrossRegionInferenceFee → "other:CrossRegionInferenceFee"
 fn parse_usage_kind(usage_type: &str) -> String {
     let s = usage_type;
     if s.contains("cache-read") { return "cache-read".into(); }
-    if s.contains("cache-write-1h") || s.contains("cache-write-tokens-1h") { return "cache-write-1h".into(); }
+    // R412: cache-write-1h 重命名 cache-write-extended (向前兼容: AWS 未来若推 24h cache 不必再加新 enum)
+    if s.contains("cache-write-1h") || s.contains("cache-write-tokens-1h") { return "cache-write-extended".into(); }
     if s.contains("cache-write") { return "cache-write".into(); }
     if s.contains("output-tokens") || s.contains("output-token-count") { return "output".into(); }
     if s.contains("input-tokens") || s.contains("input-token-count") { return "input".into(); }
-    "other".into()
+    // R412: 解析失败透传原始 key suffix (剥 region 前缀)
+    let suffix = match s.find('-') {
+        Some(i) if i + 1 < s.len() => &s[i + 1..],
+        _ => s,
+    };
+    format!("other:{}", suffix)
 }
 
 /// 把 AWS UsageType 字符串映射成可读 model 名

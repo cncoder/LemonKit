@@ -11,19 +11,26 @@ interface ModelUsage { model_id: string; cost_usd: number; cost_breakdown: CostB
 const KIND_LABELS: Record<string, string> = {
   "cache-read": "Cache 读",
   "cache-write": "Cache 写 (5min)",
-  "cache-write-1h": "Cache 写 (1h)",
+  "cache-write-extended": "Cache 写 (扩展 TTL)",
   "output": "输出",
   "input": "输入",
-  "other": "其它",
 };
 const KIND_COLORS: Record<string, string> = {
   "cache-read": "bg-emerald-400",
   "cache-write": "bg-amber-400",
-  "cache-write-1h": "bg-orange-500",
+  "cache-write-extended": "bg-orange-500",
   "output": "bg-pink-500",
   "input": "bg-blue-400",
-  "other": "bg-gray-300",
 };
+// R412: other:<原始 key> 透传, 显示前缀 "其它" + 原始 key 后缀
+function kindLabel(kind: string): string {
+  if (KIND_LABELS[kind]) return KIND_LABELS[kind];
+  if (kind.startsWith("other:")) return `其它 (${kind.slice(6)})`;
+  return kind;
+}
+function kindColor(kind: string): string {
+  return KIND_COLORS[kind] ?? "bg-gray-300";
+}
 interface LocalCall { timestamp: string; model_id: string; advice_type: string; duration_ms: number; }
 interface Usage {
   available: boolean;
@@ -92,9 +99,9 @@ export function BedrockUsagePage() {
                               return (
                                 <div
                                   key={b.usage_kind}
-                                  className={`h-full ${KIND_COLORS[b.usage_kind] || "bg-gray-300"}`}
+                                  className={`h-full ${kindColor(b.usage_kind)}`}
                                   style={{ width: `${widthPct}%` }}
-                                  title={`${KIND_LABELS[b.usage_kind] || b.usage_kind}: $${b.cost_usd.toFixed(2)}`}
+                                  title={`${kindLabel(b.usage_kind)}: $${b.cost_usd.toFixed(2)}`}
                                 />
                               );
                             })}
@@ -107,8 +114,8 @@ export function BedrockUsagePage() {
                         <div className="ml-26 mt-2 space-y-1 pl-2 border-l-2 border-gray-100">
                           {m.cost_breakdown.map((b) => (
                             <div key={b.usage_kind} className="flex items-center gap-2 text-[11px]">
-                              <div className={`w-2 h-2 rounded-sm ${KIND_COLORS[b.usage_kind] || "bg-gray-300"}`} />
-                              <div className="w-28 text-gray-600">{KIND_LABELS[b.usage_kind] || b.usage_kind}</div>
+                              <div className={`w-2 h-2 rounded-sm ${kindColor(b.usage_kind)}`} />
+                              <div className="w-28 text-gray-600 truncate" title={b.usage_kind}>{kindLabel(b.usage_kind)}</div>
                               <div className="flex-1 text-right text-gray-500 font-mono">${b.cost_usd.toFixed(2)}</div>
                               <div className="w-10 text-right text-gray-400">
                                 {m.cost_usd > 0 ? `${((b.cost_usd / m.cost_usd) * 100).toFixed(0)}%` : "0%"}
