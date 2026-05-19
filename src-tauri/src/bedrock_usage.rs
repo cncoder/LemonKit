@@ -31,6 +31,10 @@ pub struct BedrockUsage {
     pub available: bool,
     pub error: Option<String>,
     pub month_to_date_usd: f64,
+    /// R414: 上一个完整自然月用量, 用于环比
+    pub last_month_usd: f64,
+    /// R414: 按本月至今 daily 平均推算到月底的预计花费
+    pub projected_month_end_usd: f64,
     pub last_7_days: Vec<DailyCost>,
     pub by_model: Vec<ModelUsage>,
     pub recent_local_calls: Vec<LocalCall>,
@@ -56,7 +60,8 @@ pub async fn scan_bedrock_usage() -> BedrockUsage {
         Some(p) => p,
         None => return BedrockUsage {
             available: false, error: Some("未安装 aws cli".into()),
-            month_to_date_usd: 0.0, last_7_days: vec![], by_model: vec![],
+            month_to_date_usd: 0.0, last_month_usd: 0.0, projected_month_end_usd: 0.0,
+            last_7_days: vec![], by_model: vec![],
             recent_local_calls: read_local_calls(),
         },
     };
@@ -65,24 +70,30 @@ pub async fn scan_bedrock_usage() -> BedrockUsage {
     let today = chrono_today();
     let seven_ago = chrono_days_ago(7);
     let month_start = chrono_month_start();
+    let (last_month_start, last_month_end) = chrono_last_month_range();
 
     // aws ce get-cost-and-usage
     let cost_last_7 = get_cost(&aws, &seven_ago, &today, "DAILY").await;
     let cost_mtd = get_cost_total(&aws, &month_start, &today).await;
-    // R410: 拉本月按 USAGE_TYPE 分组, 聚合到 model 维度
+    // R410: 按 USAGE_TYPE 分组, 聚合到 model
     let by_model = get_cost_by_model(&aws, &month_start, &today).await.unwrap_or_default();
+    // R414: 上月环比 + 月底预计
+    let last_month_usd = get_cost_total(&aws, &last_month_start, &last_month_end).await.unwrap_or(0.0);
 
     match (cost_last_7, cost_mtd) {
         (Ok(daily), Ok(total)) => BedrockUsage {
             available: true, error: None,
             month_to_date_usd: total,
+            last_month_usd,
+            projected_month_end_usd: project_month_end(total, &today, &month_start),
             last_7_days: daily,
             by_model,
             recent_local_calls: read_local_calls(),
         },
         (Err(e), _) | (_, Err(e)) => BedrockUsage {
             available: false, error: Some(e),
-            month_to_date_usd: 0.0, last_7_days: vec![], by_model: vec![],
+            month_to_date_usd: 0.0, last_month_usd: 0.0, projected_month_end_usd: 0.0,
+            last_7_days: vec![], by_model: vec![],
             recent_local_calls: read_local_calls(),
         },
     }
@@ -275,6 +286,42 @@ fn chrono_month_start() -> String {
     // 近似：当前月 1 号
     let today = chrono_today();
     format!("{}-01", &today[..7])
+}
+
+/// R414: 上一个完整自然月的起止 (例: today=2026-05-19 → ("2026-04-01", "2026-05-01"))
+fn chrono_last_month_range() -> (String, String) {
+    let today = chrono_today();
+    let (year, month): (i32, u32) = match (
+        today[..4].parse::<i32>(),
+        today[5..7].parse::<u32>(),
+    ) {
+        (Ok(y), Ok(m)) => (y, m),
+        _ => return (String::new(), String::new()),
+    };
+    let (last_y, last_m) = if month == 1 { (year - 1, 12) } else { (year, month - 1) };
+    let start = format!("{:04}-{:02}-01", last_y, last_m);
+    let end = format!("{:04}-{:02}-01", year, month);
+    (start, end)
+}
+
+/// R414: 按本月已消费 + 已过天数推算月底总花费
+fn project_month_end(month_to_date: f64, today: &str, month_start: &str) -> f64 {
+    if month_to_date <= 0.0 || today.len() < 10 || month_start.len() < 10 { return 0.0; }
+    let today_day = today[8..10].parse::<u32>().unwrap_or(1);
+    if today_day == 0 { return 0.0; }
+    // 当月总天数
+    let year = today[..4].parse::<i32>().unwrap_or(2026);
+    let month = today[5..7].parse::<u32>().unwrap_or(1);
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 { 29 } else { 28 },
+        _ => 30,
+    };
+    // 已过天数: today_day (含当天, 但当天数据通常 24h 延迟, 用 today_day-1 更稳)
+    // 这里用 max(1, today_day-1) 防 1 号 0 除
+    let elapsed = std::cmp::max(1, today_day - 1) as f64;
+    month_to_date * (days_in_month as f64) / elapsed
 }
 
 fn days_to_date(days: u64) -> String {

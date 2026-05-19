@@ -36,6 +36,8 @@ interface Usage {
   available: boolean;
   error: string | null;
   month_to_date_usd: number;
+  last_month_usd: number;
+  projected_month_end_usd: number;
   last_7_days: DailyCost[];
   by_model: ModelUsage[];
   recent_local_calls: LocalCall[];
@@ -73,10 +75,37 @@ export function BedrockUsagePage() {
 
       {data && data.available && (
         <>
-          <GlassCard>
-            <div className="text-sm text-gray-500">本月至今</div>
-            <div className="text-3xl font-bold">${data.month_to_date_usd.toFixed(2)}</div>
-          </GlassCard>
+          <div className="grid grid-cols-3 gap-3">
+            <GlassCard>
+              <div className="text-sm text-gray-500">本月至今</div>
+              <div className="text-3xl font-bold">${data.month_to_date_usd.toFixed(2)}</div>
+              {data.last_month_usd > 0 && (() => {
+                const delta = data.month_to_date_usd - data.last_month_usd;
+                const pct = (delta / data.last_month_usd) * 100;
+                const tone = pct > 50 ? "text-red-500" : pct > 0 ? "text-amber-500" : "text-emerald-500";
+                const arrow = pct > 0 ? "↑" : pct < 0 ? "↓" : "→";
+                return (
+                  <div className={`text-[11px] font-medium mt-1 ${tone}`}>
+                    {arrow} {Math.abs(pct).toFixed(0)}% vs 上月
+                  </div>
+                );
+              })()}
+            </GlassCard>
+            <GlassCard>
+              <div className="text-sm text-gray-500">月底预计</div>
+              <div className="text-3xl font-bold text-amber-600">
+                ${data.projected_month_end_usd.toFixed(0)}
+              </div>
+              <div className="text-[11px] text-gray-400 mt-1">按当前 daily 平均推算</div>
+            </GlassCard>
+            <GlassCard>
+              <div className="text-sm text-gray-500">上月共计</div>
+              <div className="text-3xl font-bold text-gray-700">
+                ${data.last_month_usd.toFixed(2)}
+              </div>
+              <div className="text-[11px] text-gray-400 mt-1">完整自然月</div>
+            </GlassCard>
+          </div>
 
           {data.by_model && data.by_model.length > 0 && (
             <section>
