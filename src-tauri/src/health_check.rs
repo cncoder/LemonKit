@@ -30,6 +30,9 @@ struct Probe {
     //   body_contains:     body 含此字符串即 healthy
     expected_status: &'static [u16],
     expected_body: Option<&'static str>,
+    // R+ optional=true 时, 端口未监听 → 标 "未运行" 而不是红色 "down"
+    // 用于本机可能没装的服务 (Ollama 等)
+    optional: bool,
 }
 
 const PROBES: &[Probe] = &[
@@ -41,6 +44,7 @@ const PROBES: &[Probe] = &[
         path: "/",
         expected_status: &[200, 401, 301, 302],
         expected_body: None,
+        optional: false,
     },
     // 小智机器人后端
     Probe {
@@ -50,6 +54,7 @@ const PROBES: &[Probe] = &[
         path: "/health/readiness",
         expected_status: &[200],
         expected_body: None,
+        optional: false,
     },
     Probe {
         name: "小智 Server",
@@ -58,6 +63,7 @@ const PROBES: &[Probe] = &[
         path: "/",
         expected_status: &[200, 404, 405],
         expected_body: None,
+        optional: false,
     },
     // Ollama
     Probe {
@@ -67,6 +73,7 @@ const PROBES: &[Probe] = &[
         path: "/api/tags",
         expected_status: &[200],
         expected_body: Some("models"),
+        optional: true,
     },
     // OpenClaw
     Probe {
@@ -76,6 +83,7 @@ const PROBES: &[Probe] = &[
         path: "/",
         expected_status: &[200, 404, 401],
         expected_body: None,
+        optional: false,
     },
     Probe {
         name: "OpenClaw Voice",
@@ -84,6 +92,7 @@ const PROBES: &[Probe] = &[
         path: "/",
         expected_status: &[200, 404, 401, 405],
         expected_body: None,
+        optional: false,
     },
     // 监控
     Probe {
@@ -93,6 +102,7 @@ const PROBES: &[Probe] = &[
         path: "/",
         expected_status: &[200],
         expected_body: None,
+        optional: false,
     },
     // RSSHub
     Probe {
@@ -102,6 +112,7 @@ const PROBES: &[Probe] = &[
         path: "/",
         expected_status: &[200],
         expected_body: None,
+        optional: false,
     },
     // 代理
     Probe {
@@ -111,6 +122,7 @@ const PROBES: &[Probe] = &[
         path: "/version",
         expected_status: &[200, 401],
         expected_body: None,
+        optional: false,
     },
 ];
 
@@ -230,23 +242,35 @@ async fn run_probe(probe: &Probe) -> HealthCheck {
     let buf = match result {
         Ok(Ok(b)) if !b.is_empty() => b,
         Ok(Err(e)) => {
+            // R+ optional 服务连不上 = 未安装/未运行, 不当 down 红色告警
+            let (status, message) = if probe.optional {
+                ("unknown".into(), format!("未运行（可选服务）: {}", e))
+            } else {
+                ("down".into(), format!("连接失败: {}", e))
+            };
             return HealthCheck {
                 name: probe.name.into(),
                 endpoint,
                 category: probe.category.into(),
-                status: "down".into(),
-                message: format!("连接失败: {}", e),
+                status,
+                message,
                 latency_ms: None,
                 http_status: None,
             };
         }
         _ => {
+            // R+ 同上 — optional 服务超时不算告警
+            let (status, message) = if probe.optional {
+                ("unknown".into(), "未运行（可选服务）".into())
+            } else {
+                ("down".into(), "超时或无响应（端口未监听）".into())
+            };
             return HealthCheck {
                 name: probe.name.into(),
                 endpoint,
                 category: probe.category.into(),
-                status: "down".into(),
-                message: "超时或无响应（端口未监听）".into(),
+                status,
+                message,
                 latency_ms: None,
                 http_status: None,
             };

@@ -350,14 +350,33 @@ pub fn list_external_volumes() -> Vec<ExtVolume> {
     let mut vols = Vec::new();
     // macOS 外置盘挂载在 /Volumes，排除系统盘 "Macintosh HD"
     let Ok(entries) = std::fs::read_dir("/Volumes") else { return vols };
+
+    // R+ 拿一份 mount 输出, 用来过滤 read-only DMG (Claude installer 等)
+    let mount_text = std::process::Command::new("mount")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default();
+    let is_readonly = |mount_point: &str| -> bool {
+        mount_text.lines().any(|line| {
+            line.contains(&format!(" on {} (", mount_point)) && line.contains("read-only")
+        })
+    };
+
     for entry in entries.filter_map(|e| e.ok()) {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
         // 跳过根盘同名挂载和不可读
         if name.starts_with(".") { continue; }
-        // 系统盘通常是 Macintosh HD；也跳过 recovery
+        // 系统盘通常是 Macintosh HD；也跳过 recovery, TimeMachine 快照
         let lower = name.to_lowercase();
-        if lower.contains("recovery") || lower == "macintosh hd" { continue; }
+        if lower.contains("recovery")
+            || lower == "macintosh hd"
+            || lower.contains("timemachine")
+            || lower.starts_with("com.apple.")
+        { continue; }
+
+        // R+ 跳过 read-only DMG (例: Claude installer, App.dmg)
+        if is_readonly(&path.to_string_lossy()) { continue; }
 
         // 用 df 查容量
         let Ok(out) = std::process::Command::new("df")
@@ -375,6 +394,9 @@ pub fn list_external_volumes() -> Vec<ExtVolume> {
         // 检查是不是根盘（通过比较挂载点）
         if fields.last().map(|s| *s == "/").unwrap_or(false) { continue; }
 
+        // R+ 跳过容量 < 5GB 的盘 — 不够装大目录, 误选只会让用户撞墙 (例: Claude DMG 930MB)
+        if total_bytes < 5 * 1024 * 1024 * 1024 { continue; }
+
         vols.push(ExtVolume {
             path: path.to_string_lossy().to_string(),
             name,
@@ -384,6 +406,8 @@ pub fn list_external_volumes() -> Vec<ExtVolume> {
             free_display: format_size(free_bytes),
         });
     }
+    // R+ 按可用空间降序, 让真能装大目录的排前面
+    vols.sort_by(|a, b| b.free_bytes.cmp(&a.free_bytes));
     vols
 }
 

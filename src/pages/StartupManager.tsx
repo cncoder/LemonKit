@@ -28,6 +28,8 @@ export function StartupManager() {
   const [items, setItems] = useState<StartupItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  // R+ 默认隐藏 .bak 备份文件 — 用户视图干净, 仍可勾选查看
+  const [showBackups, setShowBackups] = useState(false);
 
   const scan = useCallback(async () => {
     setLoading(true);
@@ -69,10 +71,13 @@ export function StartupManager() {
     setBusy(false);
   };
 
-  const userAgents = items.filter((i) => i.kind === "launch_agent" && !i.system_level);
-  const systemAgents = items.filter((i) => i.kind === "launch_agent" && i.system_level);
+  const allUserAgents = items.filter((i) => i.kind === "launch_agent" && !i.system_level);
+  const allSystemAgents = items.filter((i) => i.kind === "launch_agent" && i.system_level);
+  const userAgents = showBackups ? allUserAgents : allUserAgents.filter((i) => !i.issues.includes("is_backup"));
+  const systemAgents = showBackups ? allSystemAgents : allSystemAgents.filter((i) => !i.issues.includes("is_backup"));
   const loginItems = items.filter((i) => i.kind === "login_item");
-  const hasBackups = userAgents.some((i) => i.issues.includes("is_backup"));
+  const hiddenBackupCount = (allUserAgents.length - userAgents.length) + (allSystemAgents.length - systemAgents.length);
+  const hasBackups = hiddenBackupCount > 0 || allUserAgents.some((i) => i.issues.includes("is_backup"));
 
   return (
     <div className="p-6 space-y-4">
@@ -84,6 +89,16 @@ export function StartupManager() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {hiddenBackupCount > 0 && (
+            <label className="text-xs text-gray-500 flex items-center gap-1 select-none">
+              <input
+                type="checkbox"
+                checked={showBackups}
+                onChange={(e) => setShowBackups(e.target.checked)}
+              />
+              显示备份 ({hiddenBackupCount})
+            </label>
+          )}
           {hasBackups && (
             <button
               onClick={cleanBackups}

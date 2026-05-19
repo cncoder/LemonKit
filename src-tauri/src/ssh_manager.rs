@@ -75,11 +75,12 @@ async fn parse_key(path: &std::path::Path, is_pub: bool) -> SSHKey {
         })
         .unwrap_or_default();
 
-    // 私钥要求 600，公钥 644
+    // 私钥可接受 400 / 600 (400 更严, OpenSSH 也接受); 公钥 644
+    // R+ 之前 != "600" 把 400 误标 issue, 实际 400 比 600 安全 (read-only owner)
     let permission_issue = if is_pub {
-        permissions != "644"
+        permissions != "644" && permissions != "664"
     } else {
-        permissions != "600"
+        permissions != "600" && permissions != "400"
     };
 
     // 跑 ssh-keygen -l -f 获取指纹

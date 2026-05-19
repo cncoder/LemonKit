@@ -113,7 +113,54 @@ pub async fn scan_local_services() -> Result<Vec<LocalService>, String> {
 
         // 可疑判定
         let (memory_mb, cpu_percent) = process_stats(pid).await;
-        let suspicious = cpu_percent < 0.5 && !has_web_ui && memory_mb < 20;
+        // R+ 排除 macOS 系统/常用开发服务 — 即便 CPU 低 + 无 Web UI 也属正常
+        let process_lower = process_name.to_lowercase();
+        let trusted = matches!(
+            process_lower.as_str(),
+            "rapportd"            // AirDrop / Handoff
+            | "mdnsresponder"     // mDNS
+            | "configd"           // 系统配置
+            | "controlcenter"
+            | "cfprefsd"
+            | "trustd"
+            | "syslogd"
+            | "launchd"
+            | "windowserver"
+            | "loginwindow"
+            | "nsurlsessiond"
+            | "sharingd"
+            | "remoted"
+            | "adb"               // Android 调试桥, Abel 自装可信
+            | "node"              // Node 开发常态可信
+            | "python"
+            | "python3"
+            | "python3.1"         // 含 python3.10/3.11/3.12/3.13 等
+            | "python3.10"
+            | "python3.11"
+            | "python3.12"
+            | "python3.13"
+            | "ruby"
+            | "redis-server"
+            | "postgres"
+            | "mysqld"
+            | "mongod"
+            | "docker"
+            | "com.docker.backend"
+            | "ssh"
+            | "sshd"
+            | "ollama"
+            | "ngrok"
+            | "claude"            // Claude Code CLI
+        ) || process_lower.starts_with("python3.")
+            || process_lower.starts_with("ruby")
+            || process_lower.contains("openclaw")
+            || process_lower.contains("lark")
+            || process_lower.contains("feishu");
+
+        let suspicious = !trusted
+            && cpu_percent < 0.5
+            && !has_web_ui
+            && memory_mb < 20;
 
         services.push(LocalService {
             pid,

@@ -86,7 +86,10 @@ async fn get_cost(aws: &str, start: &str, end: &str, granularity: &str) -> Resul
             "--time-period", &format!("Start={},End={}", start, end),
             "--granularity", granularity,
             "--metrics", "UnblendedCost",
-            "--filter", r#"{"Dimensions":{"Key":"SERVICE","Values":["Amazon Bedrock"]}}"#,
+            // R+ AWS 服务名实际是 "Amazon Bedrock Service" (含 Service 后缀),
+            // 旧 filter 只匹配 "Amazon Bedrock" 漏掉 99.997% 真用量 ($9694 vs $0.27).
+            // 同时保留旧名以防部分账号差异.
+            "--filter", r#"{"Dimensions":{"Key":"SERVICE","Values":["Amazon Bedrock","Amazon Bedrock Service"]}}"#,
             "--output", "json",
         ])
         .output().await
