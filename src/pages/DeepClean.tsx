@@ -334,7 +334,7 @@ export function DeepClean() {
       )}
 
       {/* External Volume Selector */}
-      {extVolumes.length > 0 && (
+      {extVolumes.length > 0 ? (
         <GlassCard className="!py-3 bg-gradient-to-r from-blue-50 to-cyan-50 border border-blue-100">
           <div className="flex items-center gap-3 flex-wrap">
             <div className="flex items-center gap-2 text-[13px] text-gray-700">
@@ -353,6 +353,21 @@ export function DeepClean() {
               ))}
             </select>
             <span className="text-[11px] text-gray-400">选中后可一键把大目录迁移到外挂盘</span>
+          </div>
+        </GlassCard>
+      ) : (
+        <GlassCard className="!py-3 bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200">
+          <div className="flex items-start gap-3">
+            <Link2 size={16} className="text-amber-500 mt-0.5" />
+            <div className="text-[12px] text-gray-700 leading-relaxed">
+              <div className="font-medium text-amber-800 mb-1">没有可用的外挂盘</div>
+              <div className="text-gray-600">
+                LemonKit 自动过滤了：read-only DMG（如 Claude installer）、Time Machine 备份盘（ACL 禁写）、容量&lt;5GB 的盘。
+              </div>
+              <div className="text-gray-600 mt-1">
+                若你确认某外挂盘可用：①确认它不是 Time Machine 备份盘；②前往 <span className="font-medium">系统设置 → 隐私与安全 → 文件与文件夹</span>，给 LemonKit 勾选"可移动卷"；③重新插拔后点击"重新扫描"。
+              </div>
+            </div>
           </div>
         </GlassCard>
       )}
