@@ -23,10 +23,28 @@ const CATEGORY_LABELS: Record<string, string> = {
   "weather": "数据源",
 };
 
+// R413: 相对时间 + 颜色按 stale 程度
+function formatRelative(d: Date, now: number): { text: string; tone: "fresh" | "stale" | "rotten" } {
+  const elapsed = Math.max(0, now - d.getTime());
+  const sec = Math.floor(elapsed / 1000);
+  if (sec < 5) return { text: "刚刚", tone: "fresh" };
+  if (sec < 60) return { text: `${sec}s 前`, tone: "fresh" };
+  const min = Math.floor(sec / 60);
+  if (min < 5) return { text: `${min} 分钟前`, tone: "fresh" };
+  if (min < 30) return { text: `${min} 分钟前`, tone: "stale" };
+  if (min < 60) return { text: `${min} 分钟前`, tone: "rotten" };
+  const h = Math.floor(min / 60);
+  if (h < 24) return { text: `${h} 小时前`, tone: "rotten" };
+  const d2 = Math.floor(h / 24);
+  return { text: `${d2} 天前`, tone: "rotten" };
+}
+
 export function HealthCheckPage() {
   const [checks, setChecks] = useState<HealthCheck[]>([]);
   const [loading, setLoading] = useState(false);
   const [lastScan, setLastScan] = useState<Date | null>(null);
+  // R413: tick 每 10s 让相对时间动起来
+  const [now, setNow] = useState(Date.now());
 
   const run = useCallback(async () => {
     setLoading(true);
@@ -44,6 +62,24 @@ export function HealthCheckPage() {
     run();
   }, [run]);
 
+  // R413: tick 每 10s 让相对时间显示新鲜度颜色
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // R413: 标签页切回前台 → 超 5min 自动刷新 (用户切走又切回看新数据)
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && lastScan) {
+        const elapsedMin = (Date.now() - lastScan.getTime()) / 60_000;
+        if (elapsedMin >= 5) run();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [lastScan, run]);
+
   const grouped: Record<string, HealthCheck[]> = {};
   checks.forEach((c) => {
     if (!grouped[c.category]) grouped[c.category] = [];
@@ -60,7 +96,25 @@ export function HealthCheckPage() {
           <h1 className="text-2xl font-bold">服务健康</h1>
           <p className="text-sm text-gray-500">
             主动探测关键服务的业务端点
-            {lastScan && ` · 最近检查 ${lastScan.toLocaleTimeString()}`}
+            {lastScan && (() => {
+              const r = formatRelative(lastScan, now);
+              const cls = r.tone === "fresh"
+                ? "text-emerald-600"
+                : r.tone === "stale"
+                  ? "text-amber-600 font-medium"
+                  : "text-red-500 font-semibold";
+              return (
+                <>
+                  {" · 最近检查 "}
+                  <span className={cls} title={lastScan.toLocaleTimeString()}>
+                    {r.text}
+                  </span>
+                  {r.tone === "rotten" && (
+                    <span className="ml-1 text-[11px] text-red-500">(已过期, 点刷新)</span>
+                  )}
+                </>
+              );
+            })()}
           </p>
         </div>
         <div className="flex items-center gap-3">
