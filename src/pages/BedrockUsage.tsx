@@ -5,7 +5,25 @@ import { GradientButton } from "../components/GradientButton";
 import { RefreshCw, DollarSign, TrendingUp, Layers } from "lucide-react";
 
 interface DailyCost { date: string; cost_usd: number; }
-interface ModelUsage { model_id: string; calls: number; input_tokens: number; output_tokens: number; cost_usd: number; }
+interface CostBreakdown { usage_kind: string; cost_usd: number; }
+interface ModelUsage { model_id: string; cost_usd: number; cost_breakdown: CostBreakdown[]; }
+
+const KIND_LABELS: Record<string, string> = {
+  "cache-read": "Cache 读",
+  "cache-write": "Cache 写 (5min)",
+  "cache-write-1h": "Cache 写 (1h)",
+  "output": "输出",
+  "input": "输入",
+  "other": "其它",
+};
+const KIND_COLORS: Record<string, string> = {
+  "cache-read": "bg-emerald-400",
+  "cache-write": "bg-amber-400",
+  "cache-write-1h": "bg-orange-500",
+  "output": "bg-pink-500",
+  "input": "bg-blue-400",
+  "other": "bg-gray-300",
+};
 interface LocalCall { timestamp: string; model_id: string; advice_type: string; duration_ms: number; }
 interface Usage {
   available: boolean;
@@ -59,29 +77,57 @@ export function BedrockUsagePage() {
                 <Layers size={14} /> 本月按模型分组
               </h2>
               <GlassCard>
-                <div className="space-y-2">
+                <div className="space-y-3">
                   {(() => {
                     const totalByModel = data.by_model.reduce((s, m) => s + m.cost_usd, 0);
                     return data.by_model.map((m) => (
-                      <div key={m.model_id} className="flex items-center gap-2">
-                        <div className="w-24 text-xs font-medium text-gray-700 shrink-0" title={m.model_id}>
-                          {m.model_id}
+                      <details key={m.model_id} className="group">
+                        <summary className="flex items-center gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                          <div className="w-24 text-xs font-medium text-gray-700 shrink-0" title={m.model_id}>
+                            {m.model_id}
+                          </div>
+                          <div className="flex-1 bg-black/5 rounded h-5 overflow-hidden flex">
+                            {m.cost_breakdown.map((b) => {
+                              const widthPct = m.cost_usd > 0 ? (b.cost_usd / m.cost_usd) * (totalByModel > 0 ? (m.cost_usd / totalByModel) : 0) * 100 : 0;
+                              return (
+                                <div
+                                  key={b.usage_kind}
+                                  className={`h-full ${KIND_COLORS[b.usage_kind] || "bg-gray-300"}`}
+                                  style={{ width: `${widthPct}%` }}
+                                  title={`${KIND_LABELS[b.usage_kind] || b.usage_kind}: $${b.cost_usd.toFixed(2)}`}
+                                />
+                              );
+                            })}
+                          </div>
+                          <div className="w-24 text-xs font-mono text-right">${m.cost_usd.toFixed(2)}</div>
+                          <div className="w-12 text-[11px] text-gray-400 text-right shrink-0">
+                            {totalByModel > 0 ? `${((m.cost_usd / totalByModel) * 100).toFixed(0)}%` : "0%"}
+                          </div>
+                        </summary>
+                        <div className="ml-26 mt-2 space-y-1 pl-2 border-l-2 border-gray-100">
+                          {m.cost_breakdown.map((b) => (
+                            <div key={b.usage_kind} className="flex items-center gap-2 text-[11px]">
+                              <div className={`w-2 h-2 rounded-sm ${KIND_COLORS[b.usage_kind] || "bg-gray-300"}`} />
+                              <div className="w-28 text-gray-600">{KIND_LABELS[b.usage_kind] || b.usage_kind}</div>
+                              <div className="flex-1 text-right text-gray-500 font-mono">${b.cost_usd.toFixed(2)}</div>
+                              <div className="w-10 text-right text-gray-400">
+                                {m.cost_usd > 0 ? `${((b.cost_usd / m.cost_usd) * 100).toFixed(0)}%` : "0%"}
+                              </div>
+                            </div>
+                          ))}
                         </div>
-                        <div className="flex-1 bg-black/5 rounded h-5 overflow-hidden">
-                          <div
-                            className="h-full bg-gradient-to-r from-purple-400 to-pink-500"
-                            style={{ width: totalByModel > 0 ? `${(m.cost_usd / totalByModel) * 100}%` : "0%" }}
-                          />
-                        </div>
-                        <div className="w-24 text-xs font-mono text-right">
-                          ${m.cost_usd.toFixed(2)}
-                        </div>
-                        <div className="w-12 text-[11px] text-gray-400 text-right shrink-0">
-                          {totalByModel > 0 ? `${((m.cost_usd / totalByModel) * 100).toFixed(0)}%` : "0%"}
-                        </div>
-                      </div>
+                      </details>
                     ));
                   })()}
+                </div>
+                {/* 颜色图例 */}
+                <div className="mt-3 pt-3 border-t border-gray-100 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-gray-400">
+                  {Object.entries(KIND_LABELS).map(([k, label]) => (
+                    <div key={k} className="flex items-center gap-1">
+                      <div className={`w-2 h-2 rounded-sm ${KIND_COLORS[k]}`} />
+                      <span>{label}</span>
+                    </div>
+                  ))}
                 </div>
               </GlassCard>
             </section>

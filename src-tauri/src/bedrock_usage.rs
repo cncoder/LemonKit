@@ -7,9 +7,16 @@ use tokio::process::Command;
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ModelUsage {
     pub model_id: String,
-    pub calls: u64,
-    pub input_tokens: u64,
-    pub output_tokens: u64,
+    pub cost_usd: f64,
+    /// R411: cost 按 USAGE_TYPE 子类拆分 (Lena 反对 "Other bucket 不透明")
+    /// 例: { "input-tokens": 132.71, "output-tokens": 209.13, "cache-read-input-token-count": 385.25, ... }
+    /// 让 Abel 看清 cache-read 占比 vs output-tokens 等
+    pub cost_breakdown: Vec<CostBreakdown>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct CostBreakdown {
+    pub usage_kind: String,   // "input-tokens" / "output-tokens" / "cache-read" / "cache-write" / "cache-write-1h" / "other"
     pub cost_usd: f64,
 }
 
@@ -107,7 +114,8 @@ async fn get_cost_by_model(aws: &str, start: &str, end: &str) -> Result<Vec<Mode
         .map_err(|e| format!("解析失败: {}", e))?;
 
     use std::collections::HashMap;
-    let mut agg: HashMap<String, f64> = HashMap::new();
+    // R411: 按 (model, usage_kind) 二维聚合, 让 Abel 看清 cache-read vs output-tokens 占比
+    let mut agg: HashMap<(String, String), f64> = HashMap::new();
     if let Some(results) = json.get("ResultsByTime").and_then(|v| v.as_array()) {
         for r in results {
             if let Some(groups) = r.get("Groups").and_then(|v| v.as_array()) {
@@ -118,19 +126,44 @@ async fn get_cost_by_model(aws: &str, start: &str, end: &str) -> Result<Vec<Mode
                         .and_then(|v| v.get("Amount")).and_then(|v| v.as_str())
                         .and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
                     let model = parse_model_from_usage_type(usage_type);
-                    *agg.entry(model).or_insert(0.0) += cost;
+                    let kind = parse_usage_kind(usage_type);
+                    *agg.entry((model, kind)).or_insert(0.0) += cost;
                 }
             }
         }
     }
 
-    let mut out: Vec<ModelUsage> = agg.into_iter()
-        .filter(|(_, v)| *v > 0.005)  // 过滤几乎 0 的
-        .map(|(model_id, cost_usd)| ModelUsage {
-            model_id, calls: 0, input_tokens: 0, output_tokens: 0, cost_usd,
+    // 聚到 model 维度 + 保留 breakdown
+    let mut by_model: HashMap<String, (f64, Vec<CostBreakdown>)> = HashMap::new();
+    for ((model, kind), cost) in agg {
+        let entry = by_model.entry(model).or_insert((0.0, Vec::new()));
+        entry.0 += cost;
+        entry.1.push(CostBreakdown { usage_kind: kind, cost_usd: cost });
+    }
+
+    let mut out: Vec<ModelUsage> = by_model.into_iter()
+        .filter(|(_, (total, _))| *total > 0.005)
+        .map(|(model_id, (cost_usd, mut breakdown))| {
+            breakdown.sort_by(|a, b| b.cost_usd.partial_cmp(&a.cost_usd).unwrap_or(std::cmp::Ordering::Equal));
+            ModelUsage { model_id, cost_usd, cost_breakdown: breakdown }
         }).collect();
     out.sort_by(|a, b| b.cost_usd.partial_cmp(&a.cost_usd).unwrap_or(std::cmp::Ordering::Equal));
     Ok(out)
+}
+
+/// R411: 把 AWS UsageType 后缀映射成 token 类型 (cache-read / cache-write / output / input / 其他)
+/// 例:
+///   USW2-anthropic.claude-opus-4-7-mantle-cache-read-tokens-standard → "cache-read"
+///   USW2-Claude4.6Opus-cache-write-input-token-count → "cache-write"
+///   USW2-Claude4.6Opus-output-tokens → "output"
+fn parse_usage_kind(usage_type: &str) -> String {
+    let s = usage_type;
+    if s.contains("cache-read") { return "cache-read".into(); }
+    if s.contains("cache-write-1h") || s.contains("cache-write-tokens-1h") { return "cache-write-1h".into(); }
+    if s.contains("cache-write") { return "cache-write".into(); }
+    if s.contains("output-tokens") || s.contains("output-token-count") { return "output".into(); }
+    if s.contains("input-tokens") || s.contains("input-token-count") { return "input".into(); }
+    "other".into()
 }
 
 /// 把 AWS UsageType 字符串映射成可读 model 名
