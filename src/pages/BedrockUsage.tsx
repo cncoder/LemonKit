@@ -46,12 +46,20 @@ interface Usage {
 export function BedrockUsagePage() {
   const [data, setData] = useState<Usage | null>(null);
   const [loading, setLoading] = useState(false);
-  const run = useCallback(async () => {
+  const run = useCallback(async (force = false) => {
     setLoading(true);
-    try { setData(await invoke<Usage>("scan_bedrock_usage")); } catch (e) { console.error(e); }
+    try {
+      // R415: 用户点 "刷新" 强制 refetch, 首次渲染走 cache
+      const cmd = force ? "scan_bedrock_usage_force" : "scan_bedrock_usage";
+      setData(await invoke<Usage>(cmd));
+    } catch (e) { console.error(e); }
     setLoading(false);
   }, []);
-  useEffect(() => { run(); }, [run]);
+  useEffect(() => { run(false); }, [run]);
+
+  // R415: 月初 <3 天用 elapsed=1 推算误差极大, 显示"数据不足"
+  const dayOfMonth = new Date().getDate();
+  const projectionLowConfidence = dayOfMonth < 3;
 
   const maxCost = Math.max(...(data?.last_7_days.map((d) => d.cost_usd) || [0]));
 
@@ -62,7 +70,7 @@ export function BedrockUsagePage() {
           <h1 className="text-2xl font-bold flex items-center gap-2"><DollarSign size={20} /> Bedrock 用量</h1>
           <p className="text-sm text-gray-500">AWS Cost Explorer 近 7 天 Bedrock 费用（有 24h 延迟）</p>
         </div>
-        <GradientButton onClick={run} disabled={loading}>
+        <GradientButton onClick={() => run(true)} disabled={loading}>
           <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> 刷新
         </GradientButton>
       </div>
@@ -71,6 +79,32 @@ export function BedrockUsagePage() {
         <GlassCard>
           <div className="text-sm text-amber-600 py-4">{data.error}</div>
         </GlassCard>
+      )}
+
+      {/* R415: loading skeleton — 首次加载 + 强制刷新都显示 */}
+      {!data && loading && (
+        <>
+          <div className="grid grid-cols-3 gap-3">
+            {[0, 1, 2].map((i) => (
+              <GlassCard key={i}>
+                <div className="h-4 bg-gray-200 rounded animate-pulse w-20 mb-2" />
+                <div className="h-8 bg-gray-200 rounded animate-pulse w-32" />
+                <div className="h-3 bg-gray-100 rounded animate-pulse w-24 mt-2" />
+              </GlassCard>
+            ))}
+          </div>
+          <GlassCard>
+            <div className="space-y-3">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <div className="h-4 bg-gray-200 rounded animate-pulse w-24" />
+                  <div className="flex-1 h-5 bg-gray-100 rounded animate-pulse" />
+                  <div className="h-4 bg-gray-200 rounded animate-pulse w-16" />
+                </div>
+              ))}
+            </div>
+          </GlassCard>
+        </>
       )}
 
       {data && data.available && (
@@ -93,10 +127,19 @@ export function BedrockUsagePage() {
             </GlassCard>
             <GlassCard>
               <div className="text-sm text-gray-500">月底预计</div>
-              <div className="text-3xl font-bold text-amber-600">
-                ${data.projected_month_end_usd.toFixed(0)}
-              </div>
-              <div className="text-[11px] text-gray-400 mt-1">按当前 daily 平均推算</div>
+              {projectionLowConfidence ? (
+                <>
+                  <div className="text-3xl font-bold text-gray-400">—</div>
+                  <div className="text-[11px] text-gray-400 mt-1">数据不足 (月初 &lt;3 天)</div>
+                </>
+              ) : (
+                <>
+                  <div className="text-3xl font-bold text-amber-600">
+                    ${data.projected_month_end_usd.toFixed(0)}
+                  </div>
+                  <div className="text-[11px] text-gray-400 mt-1">按当前 daily 平均推算</div>
+                </>
+              )}
             </GlassCard>
             <GlassCard>
               <div className="text-sm text-gray-500">上月共计</div>

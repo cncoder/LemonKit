@@ -3,6 +3,12 @@
 
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+// R415: 内存级 60s cache, 防止 Abel 连续点刷新跑 4 次 aws ce (实测 1 次 1.5s, 4 次 6s)
+static CACHE: Mutex<Option<(Instant, BedrockUsage)>> = Mutex::new(None);
+const CACHE_TTL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ModelUsage {
@@ -56,6 +62,26 @@ fn find_aws() -> Option<String> {
 }
 
 pub async fn scan_bedrock_usage() -> BedrockUsage {
+    scan_bedrock_usage_inner(false).await
+}
+
+/// R415: 强制刷新, 跳过 cache (前端"刷新"按钮可调)
+pub async fn scan_bedrock_usage_force() -> BedrockUsage {
+    scan_bedrock_usage_inner(true).await
+}
+
+async fn scan_bedrock_usage_inner(force: bool) -> BedrockUsage {
+    // R415: cache 命中走 cache (60s TTL)
+    if !force {
+        if let Ok(g) = CACHE.lock() {
+            if let Some((t, ref cached)) = *g {
+                if t.elapsed() < CACHE_TTL {
+                    return cached.clone();
+                }
+            }
+        }
+    }
+
     let aws = match find_aws() {
         Some(p) => p,
         None => return BedrockUsage {
@@ -72,15 +98,17 @@ pub async fn scan_bedrock_usage() -> BedrockUsage {
     let month_start = chrono_month_start();
     let (last_month_start, last_month_end) = chrono_last_month_range();
 
-    // aws ce get-cost-and-usage
-    let cost_last_7 = get_cost(&aws, &seven_ago, &today, "DAILY").await;
-    let cost_mtd = get_cost_total(&aws, &month_start, &today).await;
-    // R410: 按 USAGE_TYPE 分组, 聚合到 model
-    let by_model = get_cost_by_model(&aws, &month_start, &today).await.unwrap_or_default();
-    // R414: 上月环比 + 月底预计
-    let last_month_usd = get_cost_total(&aws, &last_month_start, &last_month_end).await.unwrap_or(0.0);
+    // R415: 4 个 aws ce 调用并发 (1.5s × 4 串行 = 6s → 并发 ~1.5s)
+    let (cost_last_7, cost_mtd, by_model_res, last_month_res) = tokio::join!(
+        get_cost(&aws, &seven_ago, &today, "DAILY"),
+        get_cost_total(&aws, &month_start, &today),
+        get_cost_by_model(&aws, &month_start, &today),
+        get_cost_total(&aws, &last_month_start, &last_month_end),
+    );
+    let by_model = by_model_res.unwrap_or_default();
+    let last_month_usd = last_month_res.unwrap_or(0.0);
 
-    match (cost_last_7, cost_mtd) {
+    let result = match (cost_last_7, cost_mtd) {
         (Ok(daily), Ok(total)) => BedrockUsage {
             available: true, error: None,
             month_to_date_usd: total,
@@ -96,7 +124,15 @@ pub async fn scan_bedrock_usage() -> BedrockUsage {
             last_7_days: vec![], by_model: vec![],
             recent_local_calls: read_local_calls(),
         },
+    };
+
+    // R415: 缓存成功结果 (避免 Abel 连续刷新打 6 次 aws ce)
+    if result.available {
+        if let Ok(mut g) = CACHE.lock() {
+            *g = Some((Instant::now(), result.clone()));
+        }
     }
+    result
 }
 
 /// R410: 按 USAGE_TYPE 拉 Bedrock 用量, 聚合到 model 名

@@ -445,6 +445,11 @@ async fn scan_bedrock_usage() -> bedrock_usage::BedrockUsage {
     bedrock_usage::scan_bedrock_usage().await
 }
 
+#[tauri::command]
+async fn scan_bedrock_usage_force() -> bedrock_usage::BedrockUsage {
+    bedrock_usage::scan_bedrock_usage_force().await
+}
+
 // === Cron 任务 ===
 #[tauri::command]
 async fn scan_cron_jobs() -> Vec<cron_manager::CronJob> {
@@ -590,6 +595,7 @@ pub fn run() {
             inspect_proxy,
             scan_ssh,
             scan_bedrock_usage,
+            scan_bedrock_usage_force,
             scan_cron_jobs,
             scan_dev_caches,
             trash_dev_cache,
