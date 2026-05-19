@@ -69,7 +69,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       return [...prev, { ...t, id, message: displayMessage }];
     });
     if (!t.sticky && t.kind !== "progress") {
-      const life = t.kind === "error" ? 8000 : 4500;
+      // R422: auto-dismiss by severity (Lena R420 提议采纳)
+      // - error: 8s (用户必须看见)
+      // - ai: 6s (反馈+略停留看清)
+      // - info / success: 3s (背景信息, 不打断)
+      // - 默认: 4s
+      const life = t.kind === "error" ? 8000
+                 : t.kind === "ai" ? 6000
+                 : (t.kind === "info" || t.kind === "success") ? 3000
+                 : 4000;
       setTimeout(() => {
         setToasts((prev) => prev.filter((x) => x.id !== id));
         // R419: dedupe map 也清理对应 key (防内存泄漏)
