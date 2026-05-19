@@ -2,16 +2,17 @@ import { useState, useEffect, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
-import { RefreshCw, DollarSign, TrendingUp } from "lucide-react";
+import { RefreshCw, DollarSign, TrendingUp, Layers } from "lucide-react";
 
 interface DailyCost { date: string; cost_usd: number; }
+interface ModelUsage { model_id: string; calls: number; input_tokens: number; output_tokens: number; cost_usd: number; }
 interface LocalCall { timestamp: string; model_id: string; advice_type: string; duration_ms: number; }
 interface Usage {
   available: boolean;
   error: string | null;
   month_to_date_usd: number;
   last_7_days: DailyCost[];
-  by_model: any[];
+  by_model: ModelUsage[];
   recent_local_calls: LocalCall[];
 }
 
@@ -51,6 +52,40 @@ export function BedrockUsagePage() {
             <div className="text-sm text-gray-500">本月至今</div>
             <div className="text-3xl font-bold">${data.month_to_date_usd.toFixed(2)}</div>
           </GlassCard>
+
+          {data.by_model && data.by_model.length > 0 && (
+            <section>
+              <h2 className="text-sm font-semibold text-gray-600 mb-2 flex items-center gap-2">
+                <Layers size={14} /> 本月按模型分组
+              </h2>
+              <GlassCard>
+                <div className="space-y-2">
+                  {(() => {
+                    const totalByModel = data.by_model.reduce((s, m) => s + m.cost_usd, 0);
+                    return data.by_model.map((m) => (
+                      <div key={m.model_id} className="flex items-center gap-2">
+                        <div className="w-24 text-xs font-medium text-gray-700 shrink-0" title={m.model_id}>
+                          {m.model_id}
+                        </div>
+                        <div className="flex-1 bg-black/5 rounded h-5 overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-purple-400 to-pink-500"
+                            style={{ width: totalByModel > 0 ? `${(m.cost_usd / totalByModel) * 100}%` : "0%" }}
+                          />
+                        </div>
+                        <div className="w-24 text-xs font-mono text-right">
+                          ${m.cost_usd.toFixed(2)}
+                        </div>
+                        <div className="w-12 text-[11px] text-gray-400 text-right shrink-0">
+                          {totalByModel > 0 ? `${((m.cost_usd / totalByModel) * 100).toFixed(0)}%` : "0%"}
+                        </div>
+                      </div>
+                    ));
+                  })()}
+                </div>
+              </GlassCard>
+            </section>
+          )}
 
           <section>
             <h2 className="text-sm font-semibold text-gray-600 mb-2 flex items-center gap-2">

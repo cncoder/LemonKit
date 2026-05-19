@@ -62,13 +62,15 @@ pub async fn scan_bedrock_usage() -> BedrockUsage {
     // aws ce get-cost-and-usage
     let cost_last_7 = get_cost(&aws, &seven_ago, &today, "DAILY").await;
     let cost_mtd = get_cost_total(&aws, &month_start, &today).await;
+    // R410: 拉本月按 USAGE_TYPE 分组, 聚合到 model 维度
+    let by_model = get_cost_by_model(&aws, &month_start, &today).await.unwrap_or_default();
 
     match (cost_last_7, cost_mtd) {
         (Ok(daily), Ok(total)) => BedrockUsage {
             available: true, error: None,
             month_to_date_usd: total,
             last_7_days: daily,
-            by_model: vec![],
+            by_model,
             recent_local_calls: read_local_calls(),
         },
         (Err(e), _) | (_, Err(e)) => BedrockUsage {
@@ -77,6 +79,90 @@ pub async fn scan_bedrock_usage() -> BedrockUsage {
             recent_local_calls: read_local_calls(),
         },
     }
+}
+
+/// R410: 按 USAGE_TYPE 拉 Bedrock 用量, 聚合到 model 名
+/// AWS UsageType 形如:
+///   USW2-anthropic.claude-opus-4-7-mantle-cache-read-tokens-standard
+///   USW2-Claude4.6Opus-cache-read-input-token-count
+///   EU-Claude4.6Sonnet-input-tokens
+/// 提取 model 名 + 累加 cost
+async fn get_cost_by_model(aws: &str, start: &str, end: &str) -> Result<Vec<ModelUsage>, String> {
+    let output = Command::new(aws)
+        .args([
+            "ce", "get-cost-and-usage",
+            "--time-period", &format!("Start={},End={}", start, end),
+            "--granularity", "MONTHLY",
+            "--metrics", "UnblendedCost",
+            "--filter", r#"{"Dimensions":{"Key":"SERVICE","Values":["Amazon Bedrock","Amazon Bedrock Service"]}}"#,
+            "--group-by", "Type=DIMENSION,Key=USAGE_TYPE",
+            "--output", "json",
+        ])
+        .output().await
+        .map_err(|e| format!("aws cli 失败: {}", e))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).to_string());
+    }
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("解析失败: {}", e))?;
+
+    use std::collections::HashMap;
+    let mut agg: HashMap<String, f64> = HashMap::new();
+    if let Some(results) = json.get("ResultsByTime").and_then(|v| v.as_array()) {
+        for r in results {
+            if let Some(groups) = r.get("Groups").and_then(|v| v.as_array()) {
+                for g in groups {
+                    let usage_type = g.get("Keys").and_then(|v| v.as_array())
+                        .and_then(|a| a.first()).and_then(|v| v.as_str()).unwrap_or("");
+                    let cost = g.get("Metrics").and_then(|v| v.get("UnblendedCost"))
+                        .and_then(|v| v.get("Amount")).and_then(|v| v.as_str())
+                        .and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+                    let model = parse_model_from_usage_type(usage_type);
+                    *agg.entry(model).or_insert(0.0) += cost;
+                }
+            }
+        }
+    }
+
+    let mut out: Vec<ModelUsage> = agg.into_iter()
+        .filter(|(_, v)| *v > 0.005)  // 过滤几乎 0 的
+        .map(|(model_id, cost_usd)| ModelUsage {
+            model_id, calls: 0, input_tokens: 0, output_tokens: 0, cost_usd,
+        }).collect();
+    out.sort_by(|a, b| b.cost_usd.partial_cmp(&a.cost_usd).unwrap_or(std::cmp::Ordering::Equal));
+    Ok(out)
+}
+
+/// 把 AWS UsageType 字符串映射成可读 model 名
+/// 例:
+///   USW2-anthropic.claude-opus-4-7-mantle-cache-read-tokens-standard → Opus 4.7
+///   USW2-Claude4.6Opus-cache-read-input-token-count → Opus 4.6
+///   EU-Claude4.6Sonnet-input-tokens → Sonnet 4.6 (EU)
+fn parse_model_from_usage_type(usage_type: &str) -> String {
+    let s = usage_type;
+    // 规范化: anthropic.claude-X-Y-Z → ClaudeX.YZ
+    let known = [
+        ("opus-4-7", "Opus 4.7"),
+        ("Claude4.7Opus", "Opus 4.7"),
+        ("opus-4-6", "Opus 4.6"),
+        ("Claude4.6Opus", "Opus 4.6"),
+        ("opus-4-5", "Opus 4.5"),
+        ("Claude4.5Opus", "Opus 4.5"),
+        ("sonnet-4-6", "Sonnet 4.6"),
+        ("Claude4.6Sonnet", "Sonnet 4.6"),
+        ("sonnet-4-5", "Sonnet 4.5"),
+        ("Claude4.5Sonnet", "Sonnet 4.5"),
+        ("haiku-4-5", "Haiku 4.5"),
+        ("Claude4.5Haiku", "Haiku 4.5"),
+        ("haiku-3-5", "Haiku 3.5"),
+        ("sonnet-3-5", "Sonnet 3.5"),
+    ];
+    let mut model = "Other".to_string();
+    for (pat, name) in known.iter() {
+        if s.contains(pat) { model = name.to_string(); break; }
+    }
+    // region 前缀 (USW2/EU/APAC) 不混入 model 名, 但跨区聚合到一起
+    model
 }
 
 async fn get_cost(aws: &str, start: &str, end: &str, granularity: &str) -> Result<Vec<DailyCost>, String> {
