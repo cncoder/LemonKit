@@ -17,6 +17,8 @@ interface ToastContextValue {
   push: (t: Omit<Toast, "id"> & { id?: string }) => string;
   update: (id: string, patch: Partial<Omit<Toast, "id">>) => void;
   dismiss: (id: string) => void;
+  /** R420: 一键清掉所有 toast (用户面对网络断开级联错误时不必逐个点 X) */
+  dismissAll: () => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -89,8 +91,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((x) => x.id !== id));
   }, []);
 
+  // R420: 清掉所有 toast (网络断开级联错误时一键清干净)
+  const dismissAll = useCallback(() => {
+    // 同步清 dedupe map, 防止用户清屏后重新出错时还显示 (×N) 残留
+    dedupeMap.clear();
+    setToasts([]);
+  }, []);
+
   return (
-    <ToastContext.Provider value={{ toasts, push, update, dismiss }}>
+    <ToastContext.Provider value={{ toasts, push, update, dismiss, dismissAll }}>
       {children}
       <ToastViewport />
     </ToastContext.Provider>
@@ -104,9 +113,21 @@ export function useToast() {
 }
 
 function ToastViewport() {
-  const { toasts, dismiss } = useToast();
+  const { toasts, dismiss, dismissAll } = useToast();
+  // R420: ≥3 个 toast 才显示"关闭全部"按钮 (单个/两个用户自己点 X 没问题)
+  const showClearAll = toasts.length >= 3;
   return (
     <div className="fixed bottom-4 right-4 flex flex-col gap-2 z-50 max-w-sm pointer-events-none">
+      {showClearAll && (
+        <div className="pointer-events-auto self-end">
+          <button
+            onClick={dismissAll}
+            className="text-[11px] px-2.5 py-1 rounded-full bg-white/95 border border-gray-200 shadow-sm hover:bg-gray-50 hover:border-gray-300 text-gray-600 hover:text-gray-800 transition"
+          >
+            关闭全部 ({toasts.length})
+          </button>
+        </div>
+      )}
       {toasts.map((t) => (
         <div
           key={t.id}
