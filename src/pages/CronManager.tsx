@@ -50,9 +50,17 @@ export function CronManager() {
                   <div className="flex-1 min-w-0">
                     {j.label && <div className="font-semibold text-sm">{j.label}</div>}
                     <div className="text-xs text-gray-500 font-mono">{j.schedule}</div>
-                    <div className="text-xs text-gray-600 font-mono mt-0.5 truncate" title={j.command}>
-                      {j.command}
-                    </div>
+                    <details className="text-xs text-gray-600 font-mono mt-0.5 group">
+                      <summary
+                        className="truncate cursor-pointer hover:text-gray-800 list-none [&::-webkit-details-marker]:hidden"
+                        title="点击展开完整命令"
+                      >
+                        {j.command}
+                      </summary>
+                      <div className="mt-1.5 p-2 bg-gray-50 rounded text-[11px] break-all whitespace-pre-wrap text-gray-700 border border-gray-100">
+                        {j.command}
+                      </div>
+                    </details>
                   </div>
                 </div>
               </GlassCard>

@@ -7,6 +7,29 @@ import { GradientButton } from "../components/GradientButton";
 import { formatSize } from "../lib/format";
 import { Cpu, MemoryStick, HardDrive, Monitor, RefreshCw, Activity } from "lucide-react";
 
+// R+ 智能进程名缩短: 保留有信息量的部分
+//   "com.apple.Virtualization.VirtualMachine.xpc..." → "Virtualization.VirtualMachine"
+//   "Lark Helper (Renderer)" → 保留全名 (≤28 字)
+//   "/Applications/Lark.app/.../Helpers/Lark Helper" → "Lark Helper"
+function smartTruncate(name: string, maxChars = 28): string {
+  if (name.length <= maxChars) return name;
+  // 路径形式: 取 basename
+  if (name.includes("/")) {
+    const tail = name.split("/").filter(Boolean).pop() || name;
+    if (tail.length <= maxChars) return tail;
+    name = tail;
+  }
+  // 反向 dot-separated (com.apple.X.Y.Z): 取后两段
+  if (name.includes(".") && /^(com|net|org|io|jp|us|apac|global|ai)\./.test(name)) {
+    const parts = name.split(".");
+    const tail = parts.slice(-2).join(".");
+    if (tail.length <= maxChars) return tail;
+  }
+  // 最后兜底: 保头 + 中间省略 + 保尾
+  const half = Math.floor((maxChars - 3) / 2);
+  return name.slice(0, half) + "…" + name.slice(-half);
+}
+
 interface TopProcess {
   pid: number;
   name: string;
@@ -430,7 +453,7 @@ export function SystemMonitor() {
                     <div key={proc.pid} className="flex items-center gap-2">
                       <span className="text-[10px] text-gray-300 w-3 shrink-0">{i + 1}</span>
                       <div className="flex-1 min-w-0">
-                        <div className="text-[12px] font-medium text-gray-700 truncate">{proc.name}</div>
+                        <div className="text-[12px] font-medium text-gray-700 truncate" title={proc.name}>{smartTruncate(proc.name)}</div>
                       </div>
                       <span className={`text-[11px] font-bold shrink-0 ${
                         proc.cpu_percent > 100 ? "text-red-500" : proc.cpu_percent > 50 ? "text-orange-500" : "text-green-500"
@@ -458,7 +481,7 @@ export function SystemMonitor() {
                     <div key={proc.pid} className="flex items-center gap-2">
                       <span className="text-[10px] text-gray-300 w-3 shrink-0">{i + 1}</span>
                       <div className="flex-1 min-w-0">
-                        <div className="text-[12px] font-medium text-gray-700 truncate">{proc.name}</div>
+                        <div className="text-[12px] font-medium text-gray-700 truncate" title={proc.name}>{smartTruncate(proc.name)}</div>
                       </div>
                       <div className="w-20 h-1.5 bg-gray-100 rounded-full overflow-hidden shrink-0">
                         <div
