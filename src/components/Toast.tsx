@@ -116,6 +116,17 @@ function ToastViewport() {
   const { toasts, dismiss, dismissAll } = useToast();
   // R420: ≥3 个 toast 才显示"关闭全部"按钮 (单个/两个用户自己点 X 没问题)
   const showClearAll = toasts.length >= 3;
+
+  // R420: Escape 键全局关 toast (Hermes 反对采纳)
+  useEffect(() => {
+    if (toasts.length === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") dismissAll();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toasts.length, dismissAll]);
+
   return (
     <div className="fixed bottom-4 right-4 flex flex-col gap-2 z-50 max-w-sm pointer-events-none">
       {showClearAll && (
