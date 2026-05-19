@@ -378,6 +378,16 @@ pub fn list_external_volumes() -> Vec<ExtVolume> {
         // R+ 跳过 read-only DMG (例: Claude installer, App.dmg)
         if is_readonly(&path.to_string_lossy()) { continue; }
 
+        // R+ 跳过 ACL 拒写的卷 (例: Time Machine 备份盘根目录禁 add_file)
+        // 实测写入: 创建一个 tmp 文件再删. 不能用 std::fs::File::create 直接试 root,
+        // 因为某些盘允许在子目录写不允许在根目录写 — 我们就是要根目录, 因为
+        // migrate_to_external_stream 在根创建 lemonkit_migrations 子目录.
+        let probe = path.join(".lemonkit-write-probe");
+        match std::fs::File::create(&probe) {
+            Ok(_) => { let _ = std::fs::remove_file(&probe); }
+            Err(_) => continue, // 写不进去 → 不能当外挂盘
+        }
+
         // 用 df 查容量
         let Ok(out) = std::process::Command::new("df")
             .args(["-k", &path.to_string_lossy()])
@@ -430,7 +440,22 @@ pub async fn migrate_to_external_stream<R: tauri::Runtime>(
     if !ext.exists() { return Err(format!("外挂盘不存在: {}", ext_dir)); }
 
     let mig_root = ext.join("lemonkit_migrations");
-    std::fs::create_dir_all(&mig_root).map_err(|e| format!("外挂盘建目录失败: {}", e))?;
+    std::fs::create_dir_all(&mig_root).map_err(|e| {
+        // R+ 友好中文 + 排查指南
+        let raw = e.to_string();
+        if raw.contains("Permission denied") || raw.contains("Operation not permitted") {
+            format!(
+                "外挂盘 {} 拒绝写入。常见原因：\n\
+                 1. Time Machine 备份盘 (根目录有 ACL 禁 add_file)\n\
+                 2. 系统未授权 LemonKit 访问可移动卷 → 系统设置 → 隐私与安全 → 文件与文件夹 → 给 LemonKit 勾选 \"可移动卷\"\n\
+                 3. 盘是 read-only 挂载\n\
+                 原始错误: {}",
+                ext_dir, raw
+            )
+        } else {
+            format!("外挂盘建目录失败: {}", raw)
+        }
+    })?;
     let basename = src_path.file_name().unwrap_or_default().to_string_lossy().to_string();
     let dest = mig_root.join(&basename);
     if dest.exists() { return Err(format!("目标已存在: {}", dest.to_string_lossy())); }
