@@ -21,21 +21,61 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
+// R419: dedupe 防 polling 场景连刷同样 toast (例 SystemMonitor 每 2s 刷一次, 持续错 30s = 15 个堆叠)
+// key = kind + title + message, 5s 内同 key 复用同一个 id (重复推 = 更新 + 重置过期)
+const DEDUPE_WINDOW_MS = 5000;
+const dedupeMap = new Map<string, { id: string; lastSeen: number; count: number }>();
+
+function makeDedupeKey(t: Pick<Toast, "kind" | "title" | "message">): string {
+  return `${t.kind}|${t.title}|${t.message ?? ""}`;
+}
+
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const push = useCallback((t: Omit<Toast, "id"> & { id?: string }) => {
-    const id = t.id ?? `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    // R419: progress / sticky / 显式 id 跳过 dedupe (那些是有意区分的)
+    const wantDedupe = !t.sticky && t.kind !== "progress" && !t.id;
+
+    let id: string;
+    let dedupeCount = 1;
+    if (wantDedupe) {
+      const key = makeDedupeKey(t);
+      const now = Date.now();
+      const existing = dedupeMap.get(key);
+      if (existing && now - existing.lastSeen < DEDUPE_WINDOW_MS) {
+        // R419: 5s 内重复 → 复用 id, 累加 count
+        id = existing.id;
+        dedupeCount = existing.count + 1;
+        dedupeMap.set(key, { id, lastSeen: now, count: dedupeCount });
+      } else {
+        id = `t_${now}_${Math.random().toString(36).slice(2, 6)}`;
+        dedupeMap.set(key, { id, lastSeen: now, count: 1 });
+      }
+    } else {
+      id = t.id ?? `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    }
+
+    // R419: dedupeCount > 1 时给 message 加 (×N) 后缀让用户知道连发
+    const displayMessage = dedupeCount > 1 && t.message
+      ? `${t.message} (×${dedupeCount})`
+      : t.message;
+
     setToasts((prev) => {
-      // 若 id 已存在则更新，否则追加
       const exists = prev.some((x) => x.id === id);
-      if (exists) return prev.map((x) => (x.id === id ? { ...x, ...t, id } : x));
-      return [...prev, { ...t, id }];
+      if (exists) return prev.map((x) => (x.id === id ? { ...x, ...t, id, message: displayMessage } : x));
+      return [...prev, { ...t, id, message: displayMessage }];
     });
     if (!t.sticky && t.kind !== "progress") {
       const life = t.kind === "error" ? 8000 : 4500;
       setTimeout(() => {
         setToasts((prev) => prev.filter((x) => x.id !== id));
+        // R419: dedupe map 也清理对应 key (防内存泄漏)
+        if (wantDedupe) {
+          const key = makeDedupeKey(t);
+          const cur = dedupeMap.get(key);
+          if (cur && cur.id === id) dedupeMap.delete(key);
+        }
       }, life);
     }
     return id;
