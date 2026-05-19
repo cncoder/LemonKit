@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
@@ -16,10 +17,11 @@ interface Audit { available: boolean; error: string | null; grants: Grant[]; }
 
 export function PrivacyAudit() {
   const [data, setData] = useState<Audit | null>(null);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(false);
   const run = useCallback(async () => {
     setLoading(true);
-    try { setData(await invoke<Audit>("audit_privacy")); } catch (e) { console.error(e); }
+    try { setData(await invoke<Audit>("audit_privacy")); } catch (e) { toastError("隐私权限审计失败", e); }
     setLoading(false);
   }, []);
   useEffect(() => { run(); }, [run]);

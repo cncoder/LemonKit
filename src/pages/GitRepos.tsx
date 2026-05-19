@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
@@ -19,11 +20,12 @@ interface GitRepo {
 
 export function GitReposPage() {
   const [repos, setRepos] = useState<GitRepo[]>([]);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(false);
 
   const scan = useCallback(async () => {
     setLoading(true);
-    try { setRepos(await invoke<GitRepo[]>("scan_git_repos")); } catch (e) { console.error(e); }
+    try { setRepos(await invoke<GitRepo[]>("scan_git_repos")); } catch (e) { toastError("Git 仓库扫描失败", e); }
     setLoading(false);
   }, []);
   useEffect(() => { scan(); }, [scan]);

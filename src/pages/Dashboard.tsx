@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
@@ -120,6 +121,7 @@ function parseMoleOutput(text: string, actionType: string): MoleSummary {
 
 export function Dashboard({ onNavigate }: { onNavigate: (tab: Tab) => void }) {
   const [sysInfo, setSysInfo] = useState<SystemInfo | null>(null);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(true);
   const [moleInstalled, setMoleInstalled] = useState<boolean | null>(null);
   const [moleSummary, setMoleSummary] = useState<MoleSummary | null>(null);
@@ -137,7 +139,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (tab: Tab) => void }) {
       const info = await invoke<SystemInfo>("get_system_info");
       setSysInfo(info);
     } catch (e) {
-      console.error("Failed to get system info:", e);
+      toastError("Dashboard 加载失败", e);
     }
     setLoading(false);
   }

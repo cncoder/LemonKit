@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { motion, useSpring, useTransform } from "framer-motion";
 import { GlassCard } from "../components/GlassCard";
@@ -157,6 +158,7 @@ function CoreBar({ usage, index }: { usage: number; index: number }) {
 
 export function SystemMonitor() {
   const [sysInfo, setSysInfo] = useState<SystemInfo | null>(null);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(true);
   const [paused, setPaused] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -166,7 +168,7 @@ export function SystemMonitor() {
       const info = await invoke<SystemInfo>("get_system_info");
       setSysInfo(info);
     } catch (e) {
-      console.error("Failed to get system info:", e);
+      toastError("系统监控加载失败", e);
     } finally {
       setLoading(false);
     }

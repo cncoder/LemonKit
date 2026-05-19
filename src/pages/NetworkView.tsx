@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { StatCard } from "../components/StatCard";
@@ -44,6 +45,7 @@ function SignalBars({ rssi }: { rssi: number }) {
 
 export function NetworkView() {
   const [info, setInfo] = useState<NetworkInfo | null>(null);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
 
@@ -54,7 +56,7 @@ export function NetworkView() {
       setInfo(result);
       setLastRefresh(new Date());
     } catch (e) {
-      console.error("Failed to get network info:", e);
+      toastError("网络信息加载失败", e);
     }
     setLoading(false);
   }, []);

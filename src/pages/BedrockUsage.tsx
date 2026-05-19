@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
+import { useToastError } from "../components/Toast";
 import { RefreshCw, DollarSign, TrendingUp, Layers } from "lucide-react";
 
 interface DailyCost { date: string; cost_usd: number; }
@@ -46,15 +47,19 @@ interface Usage {
 export function BedrockUsagePage() {
   const [data, setData] = useState<Usage | null>(null);
   const [loading, setLoading] = useState(false);
+  const toastError = useToastError();
   const run = useCallback(async (force = false) => {
     setLoading(true);
     try {
       // R415: 用户点 "刷新" 强制 refetch, 首次渲染走 cache
       const cmd = force ? "scan_bedrock_usage_force" : "scan_bedrock_usage";
       setData(await invoke<Usage>(cmd));
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      // R418: 替换 silent console.error → toast 用户能看到
+      toastError("Bedrock 用量加载失败", e);
+    }
     setLoading(false);
-  }, []);
+  }, [toastError]);
   useEffect(() => { run(false); }, [run]);
 
   // R415: 月初 <3 天用 elapsed=1 推算误差极大, 显示"数据不足"

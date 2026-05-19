@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
@@ -23,6 +24,7 @@ interface UpdateSummary {
 
 export function SystemUpdates() {
   const [data, setData] = useState<UpdateSummary | null>(null);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
 
@@ -32,7 +34,7 @@ export function SystemUpdates() {
       const result = await invoke<UpdateSummary>("check_system_updates");
       setData(result);
     } catch (e) {
-      console.error(e);
+      toastError("系统更新检查失败", e);
     }
     setLoading(false);
   }, []);

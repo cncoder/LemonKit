@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
@@ -30,6 +31,7 @@ interface DockerSummary {
 
 export function DockerManager() {
   const [data, setData] = useState<DockerSummary | null>(null);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -39,7 +41,7 @@ export function DockerManager() {
       const result = await invoke<DockerSummary>("scan_docker");
       setData(result);
     } catch (e) {
-      console.error(e);
+      toastError("Docker 数据加载失败", e);
     }
     setLoading(false);
   }, []);

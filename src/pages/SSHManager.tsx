@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
@@ -19,10 +20,11 @@ interface SSHSummary {
 
 export function SSHManagerPage() {
   const [data, setData] = useState<SSHSummary | null>(null);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(false);
   const run = useCallback(async () => {
     setLoading(true);
-    try { setData(await invoke<SSHSummary>("scan_ssh")); } catch (e) { console.error(e); }
+    try { setData(await invoke<SSHSummary>("scan_ssh")); } catch (e) { toastError("SSH 信息加载失败", e); }
     setLoading(false);
   }, []);
   useEffect(() => { run(); }, [run]);

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
@@ -15,10 +16,11 @@ interface CronJob {
 
 export function CronManager() {
   const [jobs, setJobs] = useState<CronJob[]>([]);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(false);
   const run = useCallback(async () => {
     setLoading(true);
-    try { setJobs(await invoke<CronJob[]>("scan_cron_jobs")); } catch (e) { console.error(e); }
+    try { setJobs(await invoke<CronJob[]>("scan_cron_jobs")); } catch (e) { toastError("定时任务加载失败", e); }
     setLoading(false);
   }, []);
   useEffect(() => { run(); }, [run]);

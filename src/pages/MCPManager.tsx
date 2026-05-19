@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
@@ -16,6 +17,7 @@ interface MCPServer {
 
 export function MCPManager() {
   const [servers, setServers] = useState<MCPServer[]>([]);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(false);
 
   const scan = useCallback(async () => {
@@ -24,7 +26,7 @@ export function MCPManager() {
       const result = await invoke<MCPServer[]>("scan_mcp_servers");
       setServers(result);
     } catch (e) {
-      console.error(e);
+      toastError("MCP 服务器加载失败", e);
     }
     setLoading(false);
   }, []);

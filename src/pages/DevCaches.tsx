@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
@@ -15,12 +16,13 @@ interface DevCacheDir {
 
 export function DevCaches() {
   const [items, setItems] = useState<DevCacheDir[]>([]);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const scan = useCallback(async () => {
     setLoading(true);
-    try { setItems(await invoke<DevCacheDir[]>("scan_dev_caches")); } catch (e) { console.error(e); }
+    try { setItems(await invoke<DevCacheDir[]>("scan_dev_caches")); } catch (e) { toastError("开发缓存扫描失败", e); }
     setLoading(false);
   }, []);
   useEffect(() => { scan(); }, [scan]);

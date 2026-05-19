@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { GlassCard } from "../components/GlassCard";
@@ -28,6 +29,7 @@ interface LocalService {
 
 export function LocalServices() {
   const [services, setServices] = useState<LocalService[]>([]);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(false);
   const [lastScan, setLastScan] = useState<Date | null>(null);
 
@@ -38,7 +40,7 @@ export function LocalServices() {
       setServices(result);
       setLastScan(new Date());
     } catch (e) {
-      console.error("scan local services failed:", e);
+      toastError("本地服务扫描失败", e);
     }
     setLoading(false);
   }, []);

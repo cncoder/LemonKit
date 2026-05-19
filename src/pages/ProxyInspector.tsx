@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { GlassCard } from "../components/GlassCard";
 import { GradientButton } from "../components/GradientButton";
@@ -22,10 +23,11 @@ interface ProxyInfo {
 
 export function ProxyInspector() {
   const [data, setData] = useState<ProxyInfo | null>(null);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(false);
   const run = useCallback(async () => {
     setLoading(true);
-    try { setData(await invoke<ProxyInfo>("inspect_proxy")); } catch (e) { console.error(e); }
+    try { setData(await invoke<ProxyInfo>("inspect_proxy")); } catch (e) { toastError("代理状态加载失败", e); }
     setLoading(false);
   }, []);
   useEffect(() => { run(); }, [run]);

@@ -180,6 +180,31 @@ function icon(kind: ToastKind) {
   }
 }
 
+/** R418: 标准化错误 toast — 替代 silent console.error
+ *  用法: const toastError = useToastError(); ... catch (e) { toastError("加载失败", e); }
+ */
+export function useToastError() {
+  const { push } = useToast();
+  return useCallback((title: string, error: unknown) => {
+    const message = error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : JSON.stringify(error);
+    // 仍打 console 方便开发者 debug, 但用户能看到 toast
+    console.error(`[${title}]`, error);
+    push({ kind: "error", title, message: message.slice(0, 200) });
+  }, [push]);
+}
+
+/** R418: 标准化成功 toast (操作完成提示) */
+export function useToastSuccess() {
+  const { push } = useToast();
+  return useCallback((title: string, message?: string) => {
+    push({ kind: "success", title, message });
+  }, [push]);
+}
+
 /** 监听后端任意 event，挂到全局 toast。可选 hook */
 export function useEventToast(eventName: string, handler: (payload: unknown) => void) {
   useEffect(() => {

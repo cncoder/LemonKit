@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useToastError } from "../components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { GlassCard } from "../components/GlassCard";
@@ -41,6 +42,7 @@ function formatRelative(d: Date, now: number): { text: string; tone: "fresh" | "
 
 export function HealthCheckPage() {
   const [checks, setChecks] = useState<HealthCheck[]>([]);
+  const toastError = useToastError();
   const [loading, setLoading] = useState(false);
   const [lastScan, setLastScan] = useState<Date | null>(null);
   // R413: tick 每 10s 让相对时间动起来
@@ -53,7 +55,7 @@ export function HealthCheckPage() {
       setChecks(result);
       setLastScan(new Date());
     } catch (e) {
-      console.error("health check failed:", e);
+      toastError("服务健康检查失败", e);
     }
     setLoading(false);
   }, []);
