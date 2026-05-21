@@ -28,6 +28,33 @@ pub struct SystemInfo {
     pub top_memory: Vec<TopProcess>,
 }
 
+#[cfg(target_os = "macos")]
+fn macos_used_memory() -> Option<u64> {
+    let out = std::process::Command::new("vm_stat").output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut page_size: u64 = 16384;
+    let mut wired: u64 = 0;
+    let mut active: u64 = 0;
+    let mut compressor: u64 = 0;
+    for line in text.lines() {
+        if let Some(idx) = line.find("page size of ") {
+            if let Some(n) = line[idx + 13..].split_whitespace().next() {
+                if let Ok(v) = n.parse() { page_size = v; }
+            }
+        }
+        let parse = |s: &str| -> u64 {
+            s.split(':').nth(1).and_then(|v| v.trim().trim_end_matches('.').parse().ok()).unwrap_or(0)
+        };
+        if line.starts_with("Pages wired down:") { wired = parse(line); }
+        else if line.starts_with("Pages active:") { active = parse(line); }
+        else if line.starts_with("Pages occupied by compressor:") { compressor = parse(line); }
+    }
+    Some((wired + active + compressor) * page_size)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn macos_used_memory() -> Option<u64> { None }
+
 fn format_mem(bytes: u64) -> String {
     if bytes >= 1_073_741_824 {
         format!("{:.1} GB", bytes as f64 / 1_073_741_824.0)
@@ -54,7 +81,10 @@ pub fn collect() -> SystemInfo {
     let per_core: Vec<f32> = sys.cpus().iter().map(|c| c.cpu_usage()).collect();
 
     let memory_total = sys.total_memory();
-    let memory_used = sys.used_memory();
+    // sysinfo 0.35 在 macOS 只算 active pages, 漏掉 wired + compressor,
+    // 导致 16GB 机器显示 ~2.9GB / 18% (实际活动监视器 12-14GB).
+    // 解析 vm_stat 取 wired + active + compressor (= macOS "App Memory + Wired + Compressed")
+    let memory_used = macos_used_memory().unwrap_or_else(|| sys.used_memory());
     let memory_percent = if memory_total > 0 {
         (memory_used as f64 / memory_total as f64 * 100.0) as f32
     } else {
